@@ -1086,6 +1086,31 @@ static int rtc_lpsd_restore_al_mask(struct device *dev)
 }
 #endif
 
+#ifdef SUPPORT_FASTBOOT_MARK
+static struct mt6397_rtc *mtk_rtc_fastboot_ctx;
+
+static int mtk_rtc_fastboot_notify(struct notifier_block *nb, unsigned long action, void *data)
+{
+	struct mt6397_rtc *rtc = mtk_rtc_fastboot_ctx;
+	const char *cmd = data;
+
+	if (!rtc || action != SYS_RESTART || !cmd || strcmp(cmd, "bootloader"))
+		return NOTIFY_DONE;
+
+	/* No mutex: may run late in the restart path; nothing else touches PDN1 here. */
+	if (!regmap_update_bits(rtc->regmap, rtc->addr_base + RTC_PDN1,
+				RTC_PDN1_FAST_BOOT, RTC_PDN1_FAST_BOOT))
+		mtk_rtc_write_trigger(rtc);
+	pr_notice("mt6397-rtc: fastboot mark set for reboot bootloader\n");
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block mtk_rtc_fastboot_nb = {
+	.notifier_call = mtk_rtc_fastboot_notify,
+	.priority = 200,	/* before the restart handlers */
+};
+#endif /* SUPPORT_FASTBOOT_MARK */
+
 static int mtk_rtc_probe(struct platform_device *pdev)
 {
 	struct resource *res;
@@ -1179,6 +1204,12 @@ static int mtk_rtc_probe(struct platform_device *pdev)
 		rtc->data->eosc_cali_version == EOSC_CALI_MT6358_SERIES)
 		rtc_lpsd_restore_al_mask(&pdev->dev);
 #endif
+#ifdef SUPPORT_FASTBOOT_MARK
+	mtk_rtc_fastboot_ctx = rtc;
+	if (register_reboot_notifier(&mtk_rtc_fastboot_nb))
+		dev_warn(&pdev->dev, "fastboot reboot notifier not registered\n");
+#endif
+
 	return devm_rtc_register_device(rtc->rtc_dev);
 }
 

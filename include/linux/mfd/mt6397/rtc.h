@@ -16,6 +16,7 @@
 
 #define SUPPORT_EOSC_CALI
 #define SUPPORT_PWR_OFF_ALARM
+#define SUPPORT_FASTBOOT_MARK
 
 #define RTC_BBPU               0x0000
 #define RTC_BBPU_CBUSY         BIT(6)
@@ -82,6 +83,7 @@
 
 #define RTC_PDN1               0x002c
 #define RTC_PDN1_PWRON_TIME    BIT(7)
+#define RTC_PDN1_FAST_BOOT	   BIT(13)
 
 #define RTC_PDN2               0x002e
 #define RTC_PDN2_PWRON_ALARM   BIT(4)
