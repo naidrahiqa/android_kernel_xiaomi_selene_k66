@@ -12,7 +12,8 @@
 
 #include $(srctree)/drivers/misc/mediatek/Makefile.custom
 
-ccflags-y += -I$(src) -I$(src)/include
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/tee/teei/400/tz_driver \
+	     -I$(DEVICE_MODULES_PATH)/drivers/tee/teei/400/tz_driver/include
 ccflags-y += -I$(srctree)
 teei-objs += teei_client_main.o
 teei-objs += fdrv.o

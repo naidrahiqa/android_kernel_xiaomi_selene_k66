@@ -10,7 +10,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 
-ccflags-y += -I$(src)
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/tee/teei/400/tests
 
 obj-y += xtest_isee_3000.o
 obj-y += xtest_isee_1000.o

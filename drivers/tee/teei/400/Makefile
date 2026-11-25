@@ -21,14 +21,15 @@ $(info "-----------MICROTRUST_TZ_DRIVER_MTK_BOOTPROF=$(MICROTRUST_TZ_DRIVER_MTK_
 
 $(info "src=$(src)")
 
-# $(src) is already an absolute path for this external device-module tree.
-subdir-ccflags-y  += -I$(src)/common/include
+TEEI_400_DIR := $(DEVICE_MODULES_PATH)/drivers/tee/teei/400
+
+subdir-ccflags-y  += -I$(TEEI_400_DIR)/common/include
 $(info "subdir-ccflags-y=$(subdir-ccflags-y)")
 $(info "ccflags-y=$(ccflags-y)")
 subdir-ccflags-y  += \
-	-I$(src)/tz_dcih \
-	-I$(src)/public \
-	-I$(src)/tz_driver/include
+	-I$(TEEI_400_DIR)/tz_dcih \
+	-I$(TEEI_400_DIR)/public \
+	-I$(TEEI_400_DIR)/tz_driver/include
 
 ifneq ($(filter y m, $(CONFIG_MTPROF)),)
 subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/mtprof/
