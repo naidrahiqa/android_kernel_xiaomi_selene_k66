@@ -7560,6 +7560,10 @@ static void mtk_dsi_config_trigger(struct mtk_ddp_comp *comp,
 		return;
 	}
 
+	/* Nothing to trigger when no panel is attached to this DSI */
+	if (!ext || !ext->params)
+		return;
+
 	switch (flag) {
 	case MTK_TRIG_FLAG_PRE_TRIGGER:
 
