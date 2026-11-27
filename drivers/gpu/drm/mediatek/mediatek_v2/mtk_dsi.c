@@ -14354,6 +14354,16 @@ static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 	if (dsi->is_slave)
 		return 0;
 
+	/*
+	 * The DSI paths all assume a panel (or bridge) behind the host.
+	 * Without one, binding would only crash later on, e.g. when the
+	 * first CRTC enable computes the frame bandwidth.
+	 */
+	if (!dsi->panel && !dsi->bridge) {
+		dev_info(dev, "no panel or bridge attached, not binding\n");
+		return -ENODEV;
+	}
+
 	ret = mtk_ddp_comp_register(drm, &dsi->ddp_comp);
 	if (ret < 0) {
 		dev_err(dev, "Failed to register component %s: %d\n",
