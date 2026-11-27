@@ -44,6 +44,19 @@
 #include <linux/platform_device.h>
 #include "ufs-mediatek-sip.h"
 #include "ufs-mediatek.h"
+#else
+/* Same as in ufs-mediatek.h, for eMMC only platforms built without UFS */
+enum {
+	BOOTDEV_SDMMC = 1,
+	BOOTDEV_UFS   = 2
+};
+
+struct tag_bootmode {
+	u32 size;
+	u32 tag;
+	u32 bootmode;
+	u32 boottype;
+};
 #endif
 
 #if IS_ENABLED(CONFIG_DEVICE_MODULES_MMC_MTK_PRO)
@@ -382,7 +395,7 @@ static int rpmb_cal_hmac(struct rpmb_frame *frame, int blk_cnt,
 }
 #endif
 
-static void rpmb_dump_frame(struct rpmb_frame *frame)
+static __maybe_unused void rpmb_dump_frame(struct rpmb_frame *frame)
 {
 	print_hex_dump(KERN_DEBUG, "rpmb key/mac ", DUMP_PREFIX_OFFSET, 16, 8,
 		frame->key_mac, RPMB_KEY_LEN, false);
@@ -397,13 +410,13 @@ static void rpmb_dump_frame(struct rpmb_frame *frame)
 	pr_debug("rpmb type=0x%x",	be16_to_cpu(frame->req_resp));
 }
 
-static struct rpmb_frame *rpmb_alloc_frames(unsigned int cnt)
+static __maybe_unused struct rpmb_frame *rpmb_alloc_frames(unsigned int cnt)
 {
 	return kzalloc(sizeof(struct rpmb_frame) * cnt, 0);
 }
 
 #ifdef __RPMB_KERNEL_NL_SUPPORT
-static int nl_rpmb_cmd_req(const struct rpmb_data *rpmbd, u8 region)
+static __maybe_unused int nl_rpmb_cmd_req(const struct rpmb_data *rpmbd, u8 region)
 {
 	int ret = 0;
 
