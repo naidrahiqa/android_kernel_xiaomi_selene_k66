@@ -173,6 +173,7 @@ jobs:
           # image and dtbo must always come from the same commit (a stale
           # dtbo silently disables DT fixes even when the kernel is new).
           git -C kernel_device_modules-6.6 rev-parse HEAD > dist/meta/ci-commit.txt
+          git -C kernel-6.6 rev-parse HEAD > dist/meta/base-kernel-commit.txt
           sha256sum dist/Image.gz-dtb dist/dtb/mt6768.dtb dist/dtb/selene.dtbo \
             > dist/meta/image-sha256.txt
 
@@ -293,10 +294,11 @@ jobs:
               "fusb302.ko", "tcpc_fusb303.ko",
               "gf_spi_tee.ko", "fpc1022_tee.ko",
               "pn553-19a.ko",
+              "isee.ko", "cmdq-bdg-mailbox.ko",
           ]
           missing = [m for m in required_selene if m not in oot_names]
           assert not missing, f"Missing Selene modules in vendor_dlkm: {missing}"
-          print(f"Packaged GKI={gki_count} .ko, vendor_dlkm={oot_count} .ko (all 17 Selene modules verified)")
+          print(f"Packaged GKI={gki_count} .ko, vendor_dlkm={oot_count} .ko (all {len(required_selene)} Selene modules verified)")
           PY
 
           cp out/.config dist/meta/config
@@ -305,6 +307,7 @@ jobs:
           cp logs/built_ko.txt dist/meta/built_ko.txt
           {
             echo "kernel_release=${KVER}"
+            echo "base_kernel_commit=$(cat dist/meta/base-kernel-commit.txt)"
             echo "selene_commit=${GITHUB_SHA}"
             echo "module_sig_check=$(tail -c 40 dist/vendor_dlkm/lib/modules/smb1351_charger.ko | tr -dc '[:print:]')"
           } > dist/meta/BUILD_INFO.txt
