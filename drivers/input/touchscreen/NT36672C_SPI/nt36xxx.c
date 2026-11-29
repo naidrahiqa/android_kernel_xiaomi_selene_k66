@@ -2679,6 +2679,8 @@ static void nvt_detect_lcm_from_chosen(void)
 	of_node_put(chosen);
 }
 
+static bool nvt_driver_registered;
+
 static int32_t __init nvt_driver_init(void)
 {
 	int32_t ret = 0;
@@ -2689,7 +2691,7 @@ static int32_t __init nvt_driver_init(void)
 	if (is_ft_lcm == 6) {
 		NVT_LOG("FocalTech panel detected (is_ft_lcm=%d), skipping NT36xxx SPI\n",
 			is_ft_lcm);
-		return -ENODEV;
+		return 0;
 	}
 
 	if (is_ft_lcm != 4 && is_ft_lcm != 5)
@@ -2700,6 +2702,7 @@ static int32_t __init nvt_driver_init(void)
 		NVT_ERR("failed to add spi driver");
 		return ret;
 	}
+	nvt_driver_registered = true;
 
 	NVT_LOG("finished\n");
 	return 0;
@@ -2714,7 +2717,8 @@ return:
 ********************************************************/
 static void __exit nvt_driver_exit(void)
 {
-	spi_unregister_driver(&nvt_spi_driver);
+	if (nvt_driver_registered)
+		spi_unregister_driver(&nvt_spi_driver);
 }
 
 //late_initcall(nvt_driver_init);
