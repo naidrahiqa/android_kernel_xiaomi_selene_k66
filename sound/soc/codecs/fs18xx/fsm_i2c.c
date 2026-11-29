@@ -417,6 +417,7 @@ static const struct of_device_id fsm_match_tbl[] = {
 	{ .compatible = "foursemi,fs16xx_35" },
 	{},
 };
+MODULE_DEVICE_TABLE(of, fsm_match_tbl);
 #endif
 
 static int fsm_i2c_probe(struct i2c_client *i2c)
