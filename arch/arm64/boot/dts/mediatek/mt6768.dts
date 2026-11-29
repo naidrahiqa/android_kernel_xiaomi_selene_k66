@@ -261,12 +261,13 @@ aliases {
 				"MTK_DRM_OPT_SHARE_SRAM",
 				"MTK_DRM_OPT_SPHRT";
 
-			helper-value = <1>, /*MTK_DRM_OPT_STAGE: BRING_UP - selene stage-1 has no
-					      display userspace; keep DISPSYS powered as LK left
-					      it and make mtk_drm_top_clk_isr_get() a no-op so
-					      the DSI0 IRQ cannot storm when fbcon does the
-					      first modeset (expdb showed 'top clk off at
-					      DSI0' flood -> soft lockup -> wdt bootloop)*/
+			helper-value = <0>, /*MTK_DRM_OPT_STAGE: NORMAL - fbcon does the first
+					      modeset, so the display pipe must manage its
+					      own clocks. BRING_UP makes mtk_dsi_probe() skip
+					      pm_runtime_get_sync()/clk_prepare_enable() yet
+					      still sets clk_refcnt=1, so the first DSI
+					      register access runs with the engine clock
+					      gated (bus hang: WDT reset, no kernel log).*/
 				<1>, /*MTK_DRM_OPT_USE_CMDQ*/
 				<1>, /*MTK_DRM_OPT_USE_M4U*/
 				<1>, /*MTK_DRM_OPT_MMQOS_SUPPORT*/
