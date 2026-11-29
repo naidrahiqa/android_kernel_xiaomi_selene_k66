@@ -66,8 +66,10 @@ aliases {
 		ranges;
 
 		mtk_leds: mtk_leds {
+			compatible = "mediatek,disp-leds";
 			backlight {
 				label = "lcd-backlight";
+				led_mode = <4>;
 #if defined(CONFIG_MATCH_XIAOMI) || defined(CONFIG_MATCH_XIAOMI_MODULE)
 				max-brightness = <2047>;
 				max-hw-brightness = <2047>;
@@ -556,7 +558,9 @@ aliases {
 		};
 
 		bdg_support: bdg_support {
-			compatible = "mediatek,disp,6382,bdg";
+			compatible = "mediatek,disp,bdg_enabled";
+			bdg-mm-clk = <405>;
+			bdg-rxtx-ratio = <232>;
 		};
 
 		dsi_te: dsi_te {
@@ -2675,7 +2679,7 @@ transparent_hugepage=never";
 	};
 
 	goodix_fp: fingerprint {
-		compatible = "mediatek,goodix-fp";
+		compatible = "mediatek,fpc1022_irq", "mediatek,goodix-fp";
 	};
 
 	regulator_vibrator: regulator-vibrator {
@@ -3246,7 +3250,7 @@ transparent_hugepage=never";
 
 	spi0:spi0@1100a000 {
 		compatible = "mediatek,mt6765-spi";
-		mediatek,pad-select = <0>;
+		mediatek,pad-select = <0>, <1>;
 		reg = <0 0x1100a000 0 0x1000>;
 		interrupts = <GIC_SPI 138 IRQ_TYPE_LEVEL_LOW>;
 		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
@@ -5685,6 +5689,15 @@ transparent_hugepage=never";
 &mt6370_backlight {
 	compatible = "mediatek,mt6372-backlight";
 	default-brightness = <4096>;
+};
+
+/* Selene uses BQ2589x/SMB1351 + RT1711H/FUSB302 + LED191, not MT6370 */
+&mt6370 {
+	status = "disabled";
+};
+
+&flashlights_mt6370 {
+	status = "disabled";
 };
 
 /* regulator always on for GKI test */
