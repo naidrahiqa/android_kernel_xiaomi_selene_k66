@@ -136,11 +136,13 @@ jobs:
             | sed -n '/__symbols__/,$p' > out/dts_verify/mt6768.symbols
           for s in board_id dsi_err_flag flashlights_led191 maxim_ds28e16 \
                    mt6370_pmu mt_pmic_vsim1_ldo_reg mt_pmic_vsim2_ldo_reg \
-                   onewire_gpio reverse_high reverse_low swtp; do
+                   onewire_gpio reverse_high reverse_low swtp \
+                   bq2589x_chg bq2589x_otg_vbus smb1351_chg selene_battery \
+                   simtray_status rt1711_typec_port0; do
             grep -qE "^[[:space:]]*$s = " out/dts_verify/mt6768.symbols \
-              || { echo "MISSING LK placeholder symbol in mt6768.dtb: $s"; exit 1; }
+              || { echo "MISSING Selene/LK symbol in mt6768.dtb: $s"; exit 1; }
           done
-          echo "All 11 LK placeholder symbols present"
+          echo "All 17 LK & Selene base symbols present"
 
           echo "=== Verify Selene DTBO backlight node ==="
           out/scripts/dtc/dtc -I dtb -O dts out/dts_verify/selene.dtbo 2>/dev/null \
@@ -280,8 +282,11 @@ jobs:
                   shutil.copy2(src, os.path.join(oot_dst, meta_fn))
 
           required_selene = [
-              "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko",
-              "smb1351_charger.ko", "ocp2131_bias.ko",
+              "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko", "simtray.ko",
+              "mediatek-drm.ko", "scpsys-dummy.ko", "device-apc-mt6765.ko",
+              "bq2589x_charger.ko", "smb1351_charger.ko", "mtk_charger_framework.ko",
+              "mt6358_battery.ko", "mtk_battery_manager.ko", "mtk_chg_type_det.ko",
+              "extcon-mtk-usb.ko", "rt_pd_manager.ko", "ocp2131_bias.ko",
               "panel-k19a-36-02-0a-dsc-vdo.ko",
               "panel-k19a-43-02-0b-dsc-vdo.ko",
               "panel-k19a-36-03-0c-dsc-vdo.ko",
@@ -290,8 +295,9 @@ jobs:
               "spi_slave.ko",
               "flashlights-led191.ko",
               "nt36672c_spi.ko", "focaltech_spi.ko",
-              "snd-soc-aw87559.ko",
-              "fusb302.ko", "tcpc_fusb303.ko",
+              "snd-soc-aw87559.ko", "snd-soc-fsm.ko",
+              "mt6768-mt6358.ko", "snd-soc-mt6768-afe.ko", "snd-soc-mt6358.ko",
+              "fusb302.ko", "tcpc_fusb303.ko", "tcpc_rt1711h.ko",
               "gf_spi_tee.ko", "fpc1022_tee.ko",
               "pn553-19a.ko",
               "isee.ko", "cmdq-bdg-mailbox.ko",
@@ -300,6 +306,13 @@ jobs:
           assert not missing, f"Missing Selene modules in vendor_dlkm: {missing}"
           print(f"Packaged GKI={gki_count} .ko, vendor_dlkm={oot_count} .ko (all {len(required_selene)} Selene modules verified)")
           PY
+
+          # Verify GKI OF modalias exports on modules that match DT compatibles
+          for m in tcpc_rt1711h.ko snd-soc-fsm.ko mt6768-mt6358.ko clk-mt6768.ko mtk-scpsys-mt6768.ko; do
+            modinfo -F alias "dist/vendor_dlkm/lib/modules/${m}" | grep -q '^of:' \
+              || { echo "MISSING OF modalias in ${m}"; exit 1; }
+          done
+          echo "All checked Selene modules export OF modalias entries"
 
           cp out/.config dist/meta/config
           cp out/Module.symvers dist/meta/vmlinux.Module.symvers
