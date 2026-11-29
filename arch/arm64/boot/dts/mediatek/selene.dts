@@ -65,16 +65,17 @@
 
 /* chosen */
 &chosen {
-	/* selene: DO NOT set atag,videolfb-lcmname here. The stock LK picks
-	 * the physical panel (k19a 43_02_0b on this unit) and appends
-	 * LCM_name=dsi_panel_k19a_43_02_0b_dsc_vdo_lcm_drv to bootargs.
-	 * mtk_dsi_find_lk_panel_node() matches dsi children by lk-lcm-name
-	 * against that string; if we hardcode 36_02_0a here the kernel
-	 * drives the wrong panel (booted but blank in v17, IRQ storm +
-	 * wdt bootloop once fbcon does the first modeset in v19/v20).
-	 * Without this property the kernel falls back to bootargs and
-	 * picks the panel LK actually chose.
+	/* selene: atag,videolfb-lcmname MUST match the panel LK actually
+	 * boots (k19a 43_02_0b on this unit; LK appends the same
+	 * LCM_name=dsi_panel_k19a_43_02_0b_dsc_vdo_lcm_drv to bootargs).
+	 * The stock LK uses this property during its own logo/panel init,
+	 * so it must be present (removing it makes LK hang before the
+	 * kernel - v21 had an empty RAM console). mtk_dsi_find_lk_panel_node()
+	 * then matches dsi children by lk-lcm-name against the same string
+	 * and picks panel2@1. Do NOT use 36_02_0a (drives the wrong panel:
+	 * blank in v17, IRQ storm + wdt bootloop in v19/v20).
 	 */
+	atag,videolfb-lcmname = "dsi_panel_k19a_43_02_0b_dsc_vdo";
 	atag,videolfb-fb_base_l = <0x7e605000>;
 	atag,videolfb-fb_base_h = <0x0>;
 	atag,videolfb-islcmfound = <1>;
