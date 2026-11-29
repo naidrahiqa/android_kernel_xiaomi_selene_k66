@@ -14945,21 +14945,37 @@ static struct device_node *mtk_dsi_find_lk_panel_node(struct device_node *dsi_no
 
 	if (!lcm_str)
 		of_property_read_string(chosen, "atag,videolfb-lcmname", &lcm_str);
-	if (!lcm_str)
-		of_property_read_string(chosen, "bootargs", &lcm_str);
 
-	if (!lcm_str || !*lcm_str) {
-		of_node_put(chosen);
-		return NULL;
+	if (lcm_str && *lcm_str) {
+		for_each_available_child_of_node(dsi_node, child) {
+			const char *key = NULL;
+
+			if (!of_property_read_string(child, "lk-lcm-name", &key) &&
+			    key && *key && strstr(lcm_str, key)) {
+				of_node_put(chosen);
+				return child;
+			}
+		}
 	}
 
-	for_each_available_child_of_node(dsi_node, child) {
-		const char *key = NULL;
+	/*
+	 * selene: the stock dtbo always sets atag,videolfb-lcmname to a
+	 * generic panel name (nt36672c...) that matches no k19a child, so
+	 * the loop above finds nothing even though LK actually boots the
+	 * physical k19a 43_02_0b panel (LCM_name=...43_02_0b... in
+	 * bootargs). Fall back to bootargs so the kernel drives the panel
+	 * LK chose instead of failing probe (blank screen / bootloop).
+	 */
+	if (!of_property_read_string(chosen, "bootargs", &lcm_str) &&
+	    lcm_str && *lcm_str) {
+		for_each_available_child_of_node(dsi_node, child) {
+			const char *key = NULL;
 
-		if (!of_property_read_string(child, "lk-lcm-name", &key) &&
-		    key && *key && strstr(lcm_str, key)) {
-			of_node_put(chosen);
-			return child;
+			if (!of_property_read_string(child, "lk-lcm-name", &key) &&
+			    key && *key && strstr(lcm_str, key)) {
+				of_node_put(chosen);
+				return child;
+			}
 		}
 	}
 
