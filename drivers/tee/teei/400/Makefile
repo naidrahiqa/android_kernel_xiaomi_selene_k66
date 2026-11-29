@@ -38,6 +38,10 @@ endif
 $(info "=----------------1---------------------------")
 subdir-ccflags-$(CONFIG_MICROTRUST_DEBUG) += -DDEBUG
 
+# isee.ko is built from here, so the per directory Makefiles are not used:
+# carry over their flags. The secure OS only takes buffers below 4G.
+ccflags-y += -DUT_DMA_ZONE
+
 #include $(srctree)/drivers/tee/gpapi/Makefile.impl.include
 
 obj-$(CONFIG_MICROTRUST_TEE_SUPPORT) += isee.o
