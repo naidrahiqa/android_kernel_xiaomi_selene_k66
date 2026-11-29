@@ -4,6 +4,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/device.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/of_irq.h>
@@ -76,11 +77,17 @@ exit:
 }
 
 #ifndef CONFIG_FPGA_EARLY_PORTING
+static void disp_pinctrl_release(void *data)
+{
+	pinctrl_put(data);
+}
+
 static struct pinctrl *disp_get_pinctrl(struct device *dev)
 {
 	struct device_node *np;
 	struct platform_device *fb_pdev;
 	struct pinctrl *pctrl;
+	int ret;
 
 	if (of_property_present(dev->of_node, "pinctrl-0"))
 		return devm_pinctrl_get(dev);
@@ -95,8 +102,15 @@ static struct pinctrl *disp_get_pinctrl(struct device *dev)
 	if (!fb_pdev)
 		return ERR_PTR(-EPROBE_DEFER);
 
-	pctrl = devm_pinctrl_get(&fb_pdev->dev);
+	pctrl = pinctrl_get(&fb_pdev->dev);
 	put_device(&fb_pdev->dev);
+	if (IS_ERR(pctrl))
+		return pctrl;
+
+	ret = devm_add_action_or_reset(dev, disp_pinctrl_release, pctrl);
+	if (ret)
+		return ERR_PTR(ret);
+
 	return pctrl;
 }
 #endif

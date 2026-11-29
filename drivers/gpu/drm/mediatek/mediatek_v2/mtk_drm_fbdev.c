@@ -337,6 +337,7 @@ static int mtk_fbdev_probe(struct drm_fb_helper *helper,
 	return 0;
 
 err_release_fbi:
+	drm_fb_helper_release_info(helper);
 err_gem_free_object:
 	mtk_drm_gem_free_object(&mtk_gem->base);
 	return err;
@@ -424,6 +425,9 @@ void mtk_fbdev_fini(struct drm_device *dev)
 {
 	struct mtk_drm_private *priv = dev->dev_private;
 	struct drm_fb_helper *helper = &priv->fb_helper;
+
+	if (!helper->dev)
+		return;
 
 	drm_fb_helper_unregister_info(helper);
 

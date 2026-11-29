@@ -47,6 +47,7 @@
 /* mtk_drm_fbdev.h clashes with mtk_drm_drv.h on tag_videolfb; declare directly */
 #if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
 int mtk_fbdev_init(struct drm_device *dev);
+void mtk_fbdev_fini(struct drm_device *dev);
 #endif
 #include "mtk_drm_gem.h"
 #include "mtk_drm_session.h"
@@ -8191,19 +8192,21 @@ int _parse_tag_videolfb(unsigned int *vramsize, phys_addr_t *fb_base,
 
 	if (chosen_node) {
 		struct tag_videolfb *videolfb_tag = NULL;
-		unsigned long size = 0;
+		int size = 0;
 
 		videolfb_tag = (struct tag_videolfb *)of_get_property(
 			chosen_node, "atag,videolfb",
-			(int *)&size);
+			&size);
 		if (videolfb_tag) {
 			*vramsize = videolfb_tag->vram;
 			*fb_base = videolfb_tag->fb_base;
 			*fps = videolfb_tag->fps;
 			if (*fps == 0)
 				*fps = 6000;
+			of_node_put(chosen_node);
 			goto found;
 		} else {
+			of_node_put(chosen_node);
 			DDPINFO("[DT][videolfb] videolfb_tag not found\n");
 			return -1;
 		}
@@ -9272,6 +9275,8 @@ static int selene_fbdev_go;
 static int selene_fbdev_wait = 1;
 static struct delayed_work selene_fbdev_dw;
 static struct drm_device *selene_fbdev_drm;
+static bool selene_fbdev_scheduled;
+static bool selene_fbdev_inited;
 
 module_param_named(selene_fbdev_go, selene_fbdev_go, int, 0644);
 module_param_named(selene_fbdev_wait, selene_fbdev_wait, int, 0644);
@@ -9292,6 +9297,8 @@ static void selene_fbdev_work(struct work_struct *work)
 	pr_info("selene-display: fbdev init start\n");
 	if (mtk_fbdev_init(selene_fbdev_drm))
 		DDPPR_ERR("mtk fbdev init failed\n");
+	else
+		selene_fbdev_inited = true;
 	pr_info("selene-display: fbdev init done, first modeset armed\n");
 }
 #endif
@@ -9335,6 +9342,7 @@ static void mtk_drm_kms_lateinit(struct kthread_work *work)
 		selene_fbdev_wait);
 	selene_fbdev_drm = drm;
 	INIT_DELAYED_WORK(&selene_fbdev_dw, selene_fbdev_work);
+	selene_fbdev_scheduled = true;
 	schedule_delayed_work(&selene_fbdev_dw, 2 * HZ);
 #endif
 
@@ -10455,6 +10463,16 @@ static void mtk_drm_unbind(struct device *dev)
 {
 	struct mtk_drm_private *private = dev_get_drvdata(dev);
 
+#if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
+	if (selene_fbdev_scheduled) {
+		cancel_delayed_work_sync(&selene_fbdev_dw);
+		selene_fbdev_scheduled = false;
+	}
+	if (selene_fbdev_inited && private->drm) {
+		mtk_fbdev_fini(private->drm);
+		selene_fbdev_inited = false;
+	}
+#endif
 	drm_dev_unregister(private->drm);
 	drm_dev_put(private->drm);
 	private->drm = NULL;

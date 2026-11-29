@@ -98,6 +98,11 @@ static struct sg_table *mtk_gem_vmap_pa(struct mtk_drm_gem_obj *mtk_gem,
 		pages[i] = phys_to_page(pa_align + i * PAGE_SIZE);
 
 	va_align = vmap(pages, npages, VM_MAP, pgprot);
+	if (!va_align) {
+		kfree(pages);
+		DDPPR_ERR("vmap failed\n");
+		return NULL;
+	}
 
 	sgt = kzalloc(sizeof(*sgt), GFP_KERNEL);
 	if (!sgt) {
@@ -117,7 +122,15 @@ static struct sg_table *mtk_gem_vmap_pa(struct mtk_drm_gem_obj *mtk_gem,
 		return NULL;
 	}
 	attrs = DMA_ATTR_SKIP_CPU_SYNC;
-	dma_map_sg_attrs(mtk_smmu_get_shared_device(dev), sgt->sgl, sgt->nents, 0, attrs);
+	if (!dma_map_sg_attrs(mtk_smmu_get_shared_device(dev), sgt->sgl,
+			      sgt->nents, DMA_BIDIRECTIONAL, attrs)) {
+		DDPPR_ERR("dma_map_sg_attrs failed\n");
+		sg_free_table(sgt);
+		kfree(sgt);
+		vunmap(va_align);
+		kfree(pages);
+		return NULL;
+	}
 	*fb_pa = sg_dma_address(sgt->sgl);
 
 	mtk_gem->cookie = va_align;
@@ -184,6 +197,11 @@ struct mtk_drm_gem_obj *mtk_drm_fb_gem_insert(struct drm_device *dev,
 	mtk_gem->dma_attrs = DMA_ATTR_WRITE_COMBINE;
 
 	sgt = mtk_gem_vmap_pa(mtk_gem, fb_base, 0, dev->dev, &fb_pa);
+	if (!sgt) {
+		drm_gem_object_release(&mtk_gem->base);
+		kfree(mtk_gem);
+		return ERR_PTR(-ENOMEM);
+	}
 
 	mtk_gem->sec = false;
 

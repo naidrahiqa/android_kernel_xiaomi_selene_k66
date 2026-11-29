@@ -4066,27 +4066,23 @@ irqreturn_t mtk_dsi_irq_status(int irq, void *dev_id)
 	comp = &dsi->ddp_comp;
 	if (mtk_drm_top_clk_isr_get(comp) == false) {
 		/*
-		 * selene: the pipe is not powered (yet), but LK may have left
-		 * DSI_INTEN live. Returning IRQ_NONE without clearing the
-		 * source makes the level interrupt storm at ~1 kHz until the
-		 * soft lockup detector kills the boot (expdb: 'top clk off at
-		 * DSI0' flood). Ack the status and mask the DSI interrupt;
-		 * mtk_dsi_set_interrupt_enable() reprograms it on the next
-		 * enable.
+		 * Never touch DSI MMIO when top clocks/MTCMOS are off
+		 * (mtk_drm_top_clk_isr_get() is already ratelimited, and stale
+		 * LK interrupts are cleared under active clocks before IRQ
+		 * registration in mtk_dsi_probe()).
 		 */
-		status = readl(dsi->regs + DSI_INTSTA);
-		if (status)
-			writel(~status, dsi->regs + DSI_INTSTA);
-		writel(0, dsi->regs + DSI_INTEN);
-		pr_info_ratelimited("selene-display: dsi irq with top clk off, status=0x%x masked\n",
-			status);
-		return IRQ_HANDLED;
+		return IRQ_NONE;
 	}
 
 	mtk_crtc = comp->mtk_crtc;
 	if (!mtk_crtc) {
-		DDPPR_ERR("%s mtk_crtc is NULL\n", __func__);
-		ret = IRQ_NONE;
+		status = readl(dsi->regs + DSI_INTSTA);
+		if (status)
+			writel(~status, dsi->regs + DSI_INTSTA);
+		writel(0, dsi->regs + DSI_INTEN);
+		DDPPR_ERR("%s mtk_crtc is NULL (status=0x%x masked)\n",
+			  __func__, status);
+		ret = IRQ_HANDLED;
 		goto out;
 	}
 
@@ -15035,10 +15031,15 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	const struct of_device_id *of_id;
 	struct device_node *remote_node, *endpoint;
 	struct resource *regs;
-	int irq, num_irqs;
+	int irq = -1, num_irqs;
 	int comp_id;
 	int ret;
 	unsigned int alias;
+	bool pm_runtime_enabled = false;
+	bool __maybe_unused pm_got = false;
+	bool __maybe_unused phy_on = false;
+	bool __maybe_unused eng_clk_on = false;
+	bool __maybe_unused dig_clk_on = false;
 
 	DDPINFO("%s+\n", __func__);
 	dsi = devm_kzalloc(dev, sizeof(*dsi), GFP_KERNEL);
@@ -15175,49 +15176,26 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 
 	/* init wq */
 	init_dsi_wq(dsi);
-	writel(0, dsi->regs + DSI_INTSTA);
-	writel(0, dsi->regs + DSI_INTEN);
+	init_waitqueue_head(&dsi->irq_wait_queue);
 
 	num_irqs = platform_irq_count(pdev);
-
 	if (num_irqs) {
 		irq = platform_get_irq(pdev, 0);
-
 		if (irq < 0) {
 			dev_err(&pdev->dev, "failed to request dsi irq resource\n");
 			ret = -EPROBE_DEFER;
 			goto error;
 		}
-
-
-		ret = devm_request_irq(
-			&pdev->dev, irq, dsi->driver_data->irq_handler,
-			IRQF_TRIGGER_NONE | IRQF_SHARED, dev_name(&pdev->dev), dsi);
-		if (ret) {
-			DDPAEE("%s:%d, failed to request irq:%d ret:%d\n",
-					__func__, __LINE__,
-					irq, ret);
-			ret = -EPROBE_DEFER;
-			goto error;
-		}
 	}
-	init_waitqueue_head(&dsi->irq_wait_queue);
 
 	pm_runtime_enable(dev);
+	pm_runtime_enabled = true;
 
 #ifndef CONFIG_MTK_DISP_NO_LK
 	/* set ccf reference cnt = 1 */
 	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
 		pm_runtime_get_sync(dev);
-		/*
-		 * selene: the clears above ran before the device clocks were
-		 * enabled, so they may not have landed on the DSI registers.
-		 * LK can leave DSI_INTEN/INTSTA live; drop them now that the
-		 * clocks are up, otherwise a stale pending interrupt storms
-		 * the CPU the moment the IRQ line is shared in.
-		 */
-		writel(0, dsi->regs + DSI_INTSTA);
-		writel(0, dsi->regs + DSI_INTEN);
+		pm_got = true;
 	}
 #endif
 
@@ -15230,15 +15208,20 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 #ifndef CONFIG_MTK_DISP_NO_LK
 		if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
 			phy_power_on(dsi->phy);
+			phy_on = true;
 			ret = clk_prepare_enable(dsi->engine_clk);
 			if (ret < 0)
 				DDPPR_ERR("%s Failed to enable engine clock: %d\n",
 					__func__, ret);
+			else
+				eng_clk_on = true;
 
 			ret = clk_prepare_enable(dsi->digital_clk);
 			if (ret < 0)
 				DDPPR_ERR("%s Failed to enable digital clock: %d\n",
 					__func__, ret);
+			else
+				dig_clk_on = true;
 		}
 		dsi->output_en = true;
 		if (dsi->panel) {
@@ -15262,6 +15245,30 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 #endif
 	}
 
+#ifndef CONFIG_MTK_DISP_NO_LK
+	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL && eng_clk_on) {
+		/*
+		 * selene: clocks/power are up; mask and ack any stale LK
+		 * interrupt before registering the shared IRQ handler.
+		 */
+		writel(0, dsi->regs + DSI_INTEN);
+		writel(0, dsi->regs + DSI_INTSTA);
+	}
+#endif
+
+	if (num_irqs) {
+		ret = devm_request_irq(
+			&pdev->dev, irq, dsi->driver_data->irq_handler,
+			IRQF_TRIGGER_NONE | IRQF_SHARED, dev_name(&pdev->dev), dsi);
+		if (ret) {
+			DDPAEE("%s:%d, failed to request irq:%d ret:%d\n",
+					__func__, __LINE__,
+					irq, ret);
+			ret = -EPROBE_DEFER;
+			goto error;
+		}
+	}
+
 	platform_set_drvdata(pdev, dsi);
 
 	pr_info("selene-display: dsi probe stage=%d lcm_inited_by_lk=%d panel=%s output_en=%d clk_refcnt=%d prepared=%d enabled=%d\n",
@@ -15273,8 +15280,6 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	ret = component_add(&pdev->dev, &mtk_dsi_component_ops);
 	if (ret != 0) {
 		dev_err(dev, "Failed to add component: %d\n", ret);
-		pm_runtime_disable(dev);
-
 		goto error;
 	}
 #if IS_ENABLED(CONFIG_ENABLE_DSI_HOTPLUG)
@@ -15310,6 +15315,16 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	return ret;
 
 error:
+	if (dig_clk_on)
+		clk_disable_unprepare(dsi->digital_clk);
+	if (eng_clk_on)
+		clk_disable_unprepare(dsi->engine_clk);
+	if (phy_on)
+		phy_power_off(dsi->phy);
+	if (pm_got)
+		pm_runtime_put_sync(dev);
+	if (pm_runtime_enabled)
+		pm_runtime_disable(dev);
 	mipi_dsi_host_unregister(&dsi->host);
 	return -EPROBE_DEFER;
 }

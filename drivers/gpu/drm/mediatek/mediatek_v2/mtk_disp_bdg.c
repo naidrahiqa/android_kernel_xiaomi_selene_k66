@@ -301,6 +301,7 @@ bool is_bdg_supported(void)
 		} else {
 			is_support_bdg = 1;
 			bdg_config_init(node);
+			of_node_put(node);
 		}
 		DDPINFO("%s: is_support_bdg = %d", __func__, is_support_bdg);
 	}
