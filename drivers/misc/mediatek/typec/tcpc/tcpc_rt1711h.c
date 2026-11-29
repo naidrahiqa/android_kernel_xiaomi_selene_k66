@@ -1139,12 +1139,54 @@ static struct tcpc_ops rt1711_tcpc_ops = {
 #endif	/* CONFIG_USB_PD_RETRY_CRC_DISCARD */
 };
 
+struct rt1711_of_restore {
+	struct device *dev;
+	struct device_node *orig_np;
+	struct device_node *port_np;
+};
+
+static void rt1711_restore_of_node(void *data)
+{
+	struct rt1711_of_restore *r = data;
+
+	r->dev->of_node = r->orig_np;
+	of_node_put(r->port_np);
+}
+
 static int rt_parse_dt(struct rt1711_chip *chip, struct device *dev)
 {
 	struct device_node *np = dev->of_node;
 	int ret = 0;
 
 	pr_info("%s\n", __func__);
+
+	if (!of_property_present(np, "rt1711pd,intr-gpio") &&
+	    !of_property_present(np, "rt1711pd,intr_gpio") &&
+	    !of_property_present(np, "rt1711pd,intr-gpio-num") &&
+	    !of_property_present(np, "rt1711pd,intr_gpio_num")) {
+		struct device_node *port_np =
+			of_find_node_by_name(NULL, "rt1711_type_c_port0");
+
+		if (port_np) {
+			struct rt1711_of_restore *r =
+				devm_kzalloc(dev, sizeof(*r), GFP_KERNEL);
+
+			if (!r) {
+				of_node_put(port_np);
+				return -ENOMEM;
+			}
+			r->dev = dev;
+			r->orig_np = np;
+			r->port_np = port_np;
+			ret = devm_add_action_or_reset(dev,
+						       rt1711_restore_of_node,
+						       r);
+			if (ret)
+				return ret;
+			dev->of_node = port_np;
+			np = port_np;
+		}
+	}
 
 #if !IS_ENABLED(CONFIG_MTK_GPIO) || IS_ENABLED(CONFIG_MTK_GPIOLIB_STAND)
 	ret = of_get_named_gpio(np, "rt1711pd,intr-gpio", 0);
@@ -1480,6 +1522,7 @@ static const struct of_device_id rt_match_table[] = {
 	{.compatible = "richtek,rt1711h",},
 	{.compatible = "richtek,rt1715",},
 	{.compatible = "richtek,rt1716",},
+	{.compatible = "mediatek,usb_type_c_mtk",},
 	{},
 };
 
