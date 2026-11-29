@@ -1116,6 +1116,7 @@ static void smb1351_remove(struct i2c_client *client)
 static const struct of_device_id smb1351_of_match[] = {
 	{ .compatible = "qcom,smb1351-charger" },
 	{ .compatible = "qcom,smb1351_charger" },
+	{ .compatible = "mediatek,smb1351_charger" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, smb1351_of_match);

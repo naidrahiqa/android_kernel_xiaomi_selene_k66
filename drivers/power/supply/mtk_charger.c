@@ -212,6 +212,10 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 	} else if (strcmp(info->algorithm_name, "Pulse") == 0) {
 		chr_err("found Pulse\n");
 		mtk_pulse_charger_init(info);
+	} else {
+		chr_err("unknown algorithm '%s', fallback to Basic\n",
+			info->algorithm_name);
+		mtk_basic_charger_init(info);
 	}
 
 	info->disable_charger = of_property_read_bool(np, "disable_charger")

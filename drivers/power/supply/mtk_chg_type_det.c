@@ -228,6 +228,11 @@ static void mtk_ctd_driver_remove_helper(struct mtk_ctd_info *mci)
 	mutex_destroy(&mci->attach_lock);
 }
 
+static void mtk_ctd_put_psy_action(void *data)
+{
+	power_supply_put(data);
+}
+
 #define MCI_DEVM_KCALLOC(member)					\
 	(mci->member = devm_kcalloc(mci->dev, mci->nr_port,		\
 				    sizeof(*mci->member), GFP_KERNEL))	\
@@ -275,6 +280,7 @@ static int mtk_ctd_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, mci);
 
 	for (i = 0; i < mci->nr_port; i++) {
+		struct power_supply *fallback_psy = NULL;
 #if IS_ENABLED(CONFIG_MTK_CHARGER)
 		ret = snprintf(name, sizeof(name), "chg-name-port%d", i);
 		if (ret >= sizeof(name))
@@ -288,20 +294,23 @@ static int mtk_ctd_probe(struct platform_device *pdev)
 		}
 
 
-		mci->bc12_psy[i] = power_supply_get_by_name("primary_chg");
+		fallback_psy = power_supply_get_by_name("primary_chg");
 
-		if (!mci->bc12_psy[i]) {
+		if (!fallback_psy) {
 			dev_notice(&pdev->dev, "Failed to get charger psy, charger psy is not ready\n");
 			return -EPROBE_DEFER;
 		}
-		if (IS_ERR(mci->bc12_psy[i])) {
+		if (IS_ERR(fallback_psy)) {
 			dev_notice(&pdev->dev, "Failed to get charger psy\n");
-			return PTR_ERR(mci->bc12_psy[i]);
+			return PTR_ERR(fallback_psy);
 		}
+		mci->bc12_psy[i] = fallback_psy;
 
 		mci->chg_dev[i] = get_charger_by_name(str);
 		if (!mci->chg_dev[i]) {
 			dev_notice(mci->dev, "Failed to get %s chg_dev\n", str);
+			if (fallback_psy)
+				power_supply_put(fallback_psy);
 			ret = -ENODEV;
 			goto out;
 		}
@@ -336,11 +345,28 @@ static int mtk_ctd_probe(struct platform_device *pdev)
 		mci->bc12_psy[i] = devm_power_supply_get_by_phandle(mci->dev,
 								    name);
 		if (IS_ERR_OR_NULL(mci->bc12_psy[i])) {
-			dev_notice(mci->dev, "Failed to get %s\n", name);
-			ret = -ENODEV;
-			goto out;
+			if (fallback_psy) {
+				dev_notice(mci->dev, "Fallback to primary_chg for %s\n",
+					   name);
+				mci->bc12_psy[i] = fallback_psy;
+			} else {
+				dev_notice(mci->dev, "Failed to get %s\n", name);
+				ret = -ENODEV;
+				goto out;
+			}
+		} else if (fallback_psy) {
+			power_supply_put(fallback_psy);
+			fallback_psy = NULL;
 		}
 skip_get_psy:
+		if (fallback_psy && mci->bc12_psy[i] == fallback_psy) {
+			ret = devm_add_action_or_reset(mci->dev,
+						       mtk_ctd_put_psy_action,
+						       fallback_psy);
+			if (ret)
+				goto out;
+		}
+
 		ret = snprintf(name, sizeof(name), "type_c_port%d", i);
 		if (ret >= sizeof(name))
 			dev_notice(mci->dev, "type_c name is truncated\n");

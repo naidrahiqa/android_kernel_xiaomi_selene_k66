@@ -1085,6 +1085,25 @@ static int bm_update_psy_property(struct mtk_battery *gm, enum bm_psy_prop prop)
 	return ret_val;
 }
 
+static void bm_put_psy_action(void *data)
+{
+	power_supply_put(data);
+}
+
+static struct power_supply *bm_get_chg_psy(struct mtk_battery_manager *bm)
+{
+	struct power_supply *psy;
+
+	psy = devm_power_supply_get_by_phandle(bm->dev, "charger");
+	if (IS_ERR_OR_NULL(psy)) {
+		psy = power_supply_get_by_name("primary_chg");
+		if (!IS_ERR_OR_NULL(psy) &&
+		    devm_add_action_or_reset(bm->dev, bm_put_psy_action, psy))
+			psy = NULL;
+	}
+	return psy;
+}
+
 static int bs_psy_get_property(struct power_supply *psy,
 	enum power_supply_property psp,
 	union power_supply_propval *val)
@@ -1286,8 +1305,7 @@ static int bs_psy_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
 		if (IS_ERR_OR_NULL(bs_data->chg_psy)) {
-			bs_data->chg_psy = devm_power_supply_get_by_phandle(
-				bm->dev, "charger");
+			bs_data->chg_psy = bm_get_chg_psy(bm);
 			pr_err("%s retry to get chg_psy\n", __func__);
 		}
 		if (IS_ERR_OR_NULL(bs_data->chg_psy)) {
@@ -1369,8 +1387,7 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
 	}
 
 	if (IS_ERR_OR_NULL(chg_psy)) {
-		chg_psy = devm_power_supply_get_by_phandle(bm->dev,
-						       "charger");
+		chg_psy = bm_get_chg_psy(bm);
 		pr_err("%s retry to get chg_psy\n", __func__);
 		bs_data->chg_psy = chg_psy;
 	} else {
@@ -1907,7 +1924,7 @@ static int mtk_bm_probe(struct platform_device *pdev)
 
 	kthread_run(battery_manager_routine_thread, bm, "battery_manager_thread");
 
-	bm->bs_data.chg_psy = devm_power_supply_get_by_phandle(&pdev->dev, "charger");
+	bm->bs_data.chg_psy = bm_get_chg_psy(bm);
 	if (IS_ERR_OR_NULL(bm->bs_data.chg_psy))
 		pr_err("[%s]Fail to get chg_psy!\n", __func__);
 

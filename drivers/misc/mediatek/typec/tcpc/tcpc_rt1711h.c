@@ -1525,6 +1525,7 @@ static const struct of_device_id rt_match_table[] = {
 	{.compatible = "mediatek,usb_type_c_mtk",},
 	{},
 };
+MODULE_DEVICE_TABLE(of, rt_match_table);
 
 static struct i2c_driver rt1711_driver = {
 	.driver = {
