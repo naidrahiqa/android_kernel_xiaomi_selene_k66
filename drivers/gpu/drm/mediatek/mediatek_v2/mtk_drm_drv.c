@@ -9274,7 +9274,10 @@ static void mtk_drm_kms_lateinit(struct kthread_work *work)
 	if (private->data->need_emi_eff)
 		mtk_drm_init_emi_eff_table(drm);
 
+	pr_info("selene-display: lateinit first_enable start, stage=%d\n",
+		disp_helper_get_stage());
 	mtk_drm_first_enable(drm);
+	pr_info("selene-display: lateinit first_enable done\n");
 
 #if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
 	/*
@@ -9282,8 +9285,10 @@ static void mtk_drm_kms_lateinit(struct kthread_work *work)
 	 * ramdisk, so initialise the fbdev emulation here to give fbcon
 	 * a framebuffer and let the CRTC/DSI get enabled at boot.
 	 */
+	pr_info("selene-display: lateinit fbdev init start\n");
 	if (mtk_fbdev_init(drm))
 		DDPPR_ERR("mtk fbdev init failed\n");
+	pr_info("selene-display: lateinit fbdev init done\n");
 #endif
 
 #if IS_ENABLED(CONFIG_MTK_DISP_MMDVFS_INIT_SEQUENCE)
@@ -11584,6 +11589,10 @@ static int mtk_drm_probe(struct platform_device *pdev)
 		disp_helper_set_stage(DISP_HELPER_STAGE_NORMAL);
 	else
 		disp_helper_set_stage(DISP_HELPER_STAGE_BRING_UP);
+
+	pr_info("selene-display: drm probe helper stage=%u global=%d\n",
+		mtk_drm_helper_get_opt(private->helper_opt, MTK_DRM_OPT_STAGE),
+		disp_helper_get_stage());
 
 	if (of_property_read_bool(dev->of_node, "is-tablet")) {
 		private->is_tablet = true;

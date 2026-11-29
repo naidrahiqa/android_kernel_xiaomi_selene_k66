@@ -4059,8 +4059,20 @@ irqreturn_t mtk_dsi_irq_status(int irq, void *dev_id)
 	}
 	comp = &dsi->ddp_comp;
 	if (mtk_drm_top_clk_isr_get(comp) == false) {
-		DDPIRQ("%s, top clk off\n", __func__);
-		return IRQ_NONE;
+		/*
+		 * selene: the pipe is not powered (yet), but LK may have left
+		 * DSI_INTEN live. Returning IRQ_NONE without clearing the
+		 * source makes the level interrupt storm at ~1 kHz until the
+		 * soft lockup detector kills the boot (expdb: 'top clk off at
+		 * DSI0' flood). Ack the status and mask the DSI interrupt;
+		 * mtk_dsi_set_interrupt_enable() reprograms it on the next
+		 * enable.
+		 */
+		status = readl(dsi->regs + DSI_INTSTA);
+		if (status)
+			writel(~status, dsi->regs + DSI_INTSTA);
+		writel(0, dsi->regs + DSI_INTEN);
+		return IRQ_HANDLED;
 	}
 
 	mtk_crtc = comp->mtk_crtc;
@@ -15187,8 +15199,18 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 
 #ifndef CONFIG_MTK_DISP_NO_LK
 	/* set ccf reference cnt = 1 */
-	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
+	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
 		pm_runtime_get_sync(dev);
+		/*
+		 * selene: the clears above ran before the device clocks were
+		 * enabled, so they may not have landed on the DSI registers.
+		 * LK can leave DSI_INTEN/INTSTA live; drop them now that the
+		 * clocks are up, otherwise a stale pending interrupt storms
+		 * the CPU the moment the IRQ line is shared in.
+		 */
+		writel(0, dsi->regs + DSI_INTSTA);
+		writel(0, dsi->regs + DSI_INTEN);
+	}
 #endif
 
 	alias = mtk_ddp_comp_get_alias(dsi->ddp_comp.id);
@@ -15233,6 +15255,12 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, dsi);
+
+	pr_info("selene-display: dsi probe stage=%d lcm_inited_by_lk=%d panel=%s output_en=%d clk_refcnt=%d prepared=%d enabled=%d\n",
+		disp_helper_get_stage(), mtk_dsi_lcm_inited_by_lk(),
+		dsi->panel ? "yes" : "no", dsi->output_en, dsi->clk_refcnt,
+		dsi->panel ? dsi->panel->prepared : 0,
+		dsi->panel ? dsi->panel->enabled : 0);
 
 	ret = component_add(&pdev->dev, &mtk_dsi_component_ops);
 	if (ret != 0) {
