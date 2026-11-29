@@ -65,13 +65,22 @@
 
 /* chosen */
 &chosen {
+	/* selene: DO NOT set atag,videolfb-lcmname here. The stock LK picks
+	 * the physical panel (k19a 43_02_0b on this unit) and appends
+	 * LCM_name=dsi_panel_k19a_43_02_0b_dsc_vdo_lcm_drv to bootargs.
+	 * mtk_dsi_find_lk_panel_node() matches dsi children by lk-lcm-name
+	 * against that string; if we hardcode 36_02_0a here the kernel
+	 * drives the wrong panel (booted but blank in v17, IRQ storm +
+	 * wdt bootloop once fbcon does the first modeset in v19/v20).
+	 * Without this property the kernel falls back to bootargs and
+	 * picks the panel LK actually chose.
+	 */
 	atag,videolfb-fb_base_l = <0x7e605000>;
 	atag,videolfb-fb_base_h = <0x0>;
 	atag,videolfb-islcmfound = <1>;
 	atag,videolfb-islcm_inited = <0>;
 	atag,videolfb-fps = <6000>;
 	atag,videolfb-vramSize = <0x017e8000>;
-	atag,videolfb-lcmname = "dsi_panel_k19a_36_02_0a_dsc_vdo";
 };
 
 &mtk_leds {
