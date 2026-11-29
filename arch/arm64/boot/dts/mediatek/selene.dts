@@ -412,7 +412,7 @@
 				bat,design-cap = <5000>;
 			};
 		};
-		dpm-caps {
+		dpm_caps {
 			local-dr-power;
 			local-dr-data;
 			local-usb-comm;
@@ -448,7 +448,7 @@
 		en_wdt;
 	};
 
-	bq2589x_chg: bq2589x-charger@6a {
+	bq2589x_chg: bq2589x-charger@6A {
 		status = "okay";
 		compatible = "ti,bq25890";
 		reg = <0x6a>;

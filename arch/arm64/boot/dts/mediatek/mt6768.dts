@@ -1601,7 +1601,7 @@ transparent_hugepage=never";
 			mtk_gauge: mtk_gauge {
 				compatible = "mediatek,mt6358-gauge";
 				bootmode = <&chosen>;
-				charger = <&mt6370_chg>;
+				charger = <&bq2589x_chg>;
 				io-channels = <&pmic_auxadc AUXADC_BAT_TEMP>,
 						<&pmic_auxadc AUXADC_BATADC>,
 						<&pmic_auxadc AUXADC_VBIF>,
@@ -1623,7 +1623,7 @@ transparent_hugepage=never";
 	battery_manager: battery-manager {
 		compatible = "mediatek,battery manager";
 		gauge1 = <&mtk_gauge>;
-		charger = <&mt6370_chg>;
+		charger = <&bq2589x_chg>;
 		bootmode = <&chosen>;
 	};
 
@@ -5108,7 +5108,7 @@ transparent_hugepage=never";
 	charger: charger {
 		compatible = "mediatek,charger";
 		gauge = <&mtk_gauge>;
-		charger = <&mt6370_chg>;
+		charger = <&bq2589x_chg>;
 		bootmode = <&chosen>;
 		pmic = <&main_pmic>;
 
@@ -5168,7 +5168,7 @@ transparent_hugepage=never";
 		nr-port = <1>;
 		chg-name-port0 = "primary_chg";
 		bc12-sel-port0 = <MTK_CTD_BY_SUBPMIC>;
-		bc12-psy-port0 = <&mt6370_chg>;
+		bc12-psy-port0 = <&bq2589x_chg>;
 
 	};
 
@@ -5179,8 +5179,8 @@ transparent_hugepage=never";
 
 	extcon_usb: extcon_usb {
 		compatible = "mediatek,extcon-usb";
-		charger = <&mt6370_chg>;
-		vbus-supply = <&otg_vbus>;
+		charger = <&bq2589x_chg>;
+		vbus-supply = <&bq2589x_otg_vbus>;
 		vbus-voltage = <5000000>;
 		vbus-current = <1800000>;
 		tcpc = "type_c_port0";
@@ -5780,6 +5780,188 @@ transparent_hugepage=never";
 	/* for md pmic voltage setting*/
 	md-vmodem-supply = <&mt_pmic_vmodem_buck_reg>;
 	md-vmodem = <750000 750000>;
+};
+
+/ {
+	selene_battery: battery {
+		compatible = "simple-battery";
+		constant-charge-current-max-microamp = <1800000>;
+		constant-charge-voltage-max-microvolt = <4450000>;
+		precharge-current-microamp = <200000>;
+		charge-term-current-microamp = <200000>;
+	};
+
+	simtray_status: simtray-status {
+		compatible = "xiaomi,simtray-status";
+		status-gpios = <&pio 47 0>;
+		status = "okay";
+	};
+
+	/*
+	 * Stock dtbo_a leaves rt1711_type_c_port0 at root outside fragment@N,
+	 * which fdtoverlay drops (stock 4.14 kept it in the base DTB). Keep it
+	 * here so tcpc_rt1711h's /rt1711_type_c_port0 fallback succeeds.
+	 */
+	rt1711_typec_port0: rt1711_type_c_port0 {
+		rt-tcpc,name = "type_c_port0";
+		rt-tcpc,role_def = <5>;
+		rt-tcpc,rp_level = <0>;
+		rt-tcpc,vconn_supply = <1>;
+		rt-tcpc,notifier_supply_num = <2>;
+		rt1711pd,intr_gpio = <&pio 41 0>;
+		rt1711pd,intr_gpio_num = <41>;
+
+		pd-data {
+			pd,vid = <0x29cf>;
+			pd,pid = <0x1711>;
+			pd,source-cap-ext = /bits/ 8 <0xcf 0x29 0x11 0x17
+						      0x00 0x00 0x00 0x00
+						      0x00 0x00 0x00 0x00
+						      0x00 0x00 0x00 0x00
+						      0x00 0x00 0x00 0x00
+						      0x00 0x00 0x01 0x02
+						      0x00>;
+			pd,sink-cap-ext = /bits/ 8 <0xcf 0x29 0x11 0x17
+						    0x00 0x00 0x00 0x00
+						    0x00 0x00 0x01 0x00
+						    0x00 0x00 0x00 0x00
+						    0x01 0x0b 0x01 0x0a
+						    0x0a 0x00 0x00 0x00>;
+			pd,mfrs = "RichtekTCPC";
+			pd,charging_policy = <0x31>;
+			pd,source-pdo-size = <1>;
+			pd,source-pdo-data = <0x00019032>;
+			pd,sink-pdo-size = <1>;
+			pd,sink-pdo-data = <0x000190c8>;
+			pd,id-vdo-size = <6>;
+			pd,id-vdo-data = <0xd14029cf 0x0 0x17110000
+					  0x41800000 0x0 0x21800000>;
+			bat,nr = <1>;
+			pd,country_nr = <0>;
+
+			bat-info0 {
+				bat,vid = <0x29cf>;
+				bat,pid = <0x1711>;
+				bat,mfrs = "bat1";
+				bat,design_cap = <3000>;
+			};
+		};
+
+		dpm_caps {
+			local_dr_power;
+			local_dr_data;
+			local_usb_comm;
+			local_no_suspend;
+			local_vconn_supply;
+			attemp_enter_dp_mode;
+			attemp_discover_cable;
+			attemp_discover_id;
+			pr_check = <0>;
+			dr_check = <0>;
+		};
+
+		displayport {
+			1st_connection = "dfp_d";
+			2nd_connection = "dfp_d";
+			signal,dp_v13;
+			typec,receptacle;
+
+			ufp_d {
+			};
+
+			dfp_d {
+				pin_assignment,mode_c;
+				pin_assignment,mode_d;
+				pin_assignment,mode_e;
+			};
+		};
+	};
+};
+
+&i2c7 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/*
+	 * Stock dtbo_a fragment@44 adds smb1351_charger@55 at reg <0x55>, which
+	 * takes 0x55 ahead of fragment@19's smb1351-charger@55. Placing the
+	 * required battery/charger properties directly on smb1351_charger@55
+	 * ensures monitored-battery survives the overlay merge cleanly.
+	 */
+	smb1351_chg: smb1351_charger@55 {
+		compatible = "mediatek,smb1351_charger", "qcom,smb1351-charger";
+		reg = <0x55>;
+		status = "okay";
+		interrupt-parent = <&pio>;
+		interrupts = <20 IRQ_TYPE_EDGE_FALLING 20 0>;
+		monitored-battery = <&selene_battery>;
+		input-current-limit-microamp = <2000000>;
+		qcom,recharge-disabled;
+		qcom,bc12_supported;
+		charger_name = "primary_chg";
+		ichg = <1800000>;
+		mivr = <4500000>;
+		cv = <4396000>;
+		ieoc = <200000>;
+		safety_timer = <12>;
+		en_st;
+		en_wdt;
+	};
+
+	bq2589x_chg: bq2589x-charger@6A {
+		status = "okay";
+		compatible = "ti,bq25890";
+		reg = <0x6a>;
+		charger_name = "primary_chg";
+		interrupt-parent = <&pio>;
+		interrupts = <20 IRQ_TYPE_EDGE_FALLING 20 0>;
+		ti,irq-gpio = <&pio 20 0>;
+		ti,chg-en-gpio = <&pio 152 0>;
+		ti,bq2589x,charge-detect-enable;
+		interrupt-names = "chr_stat";
+
+		bq2589x_otg_vbus: usb-otg-vbus {
+			regulator-compatible = "usb-otg-vbus";
+			regulator-name = "usb-otg-vbus";
+			regulator-min-microvolt = <5000000>;
+			regulator-max-microvolt = <5000000>;
+		};
+	};
+};
+
+&mtk_gauge {
+	difference-fullocv-ith = <(250)>;
+	shutdown-1-time = <(5)>;
+	keep-100-percent = <(1)>;
+	r-fg-value = <(5)>;
+	embedded-sel = <(1)>;
+	pmic-shutdown-current = <(20)>;
+	fg-meter-resistance = <(75)>;
+	car-tune-value = <(99)>;
+	pmic-min-vol = <(33500)>;
+	poweron-system-iboot = <(500)>;
+	shutdown-gauge0-voltage = <(33500)>;
+	temperature-t0 = <(50)>;
+	temperature-t1 = <(25)>;
+	temperature-t2 = <(10)>;
+	temperature-t3 = <(0)>;
+	temperature-t4 = <(-10)>;
+	temperature-t5 = <(-10)>;
+	g-fg-pseudo100-t0 = <(95)>;
+	g-fg-pseudo100-t1 = <(89)>;
+	g-fg-pseudo100-t2 = <(89)>;
+	g-fg-pseudo100-t3 = <(89)>;
+	g-fg-pseudo100-t4 = <(92)>;
+	q-max-sys-voltage-bat0 = <(3550)>;
+	q-max-sys-voltage-bat1 = <(3550)>;
+	q-max-sys-voltage-bat2 = <(3550)>;
+	q-max-sys-voltage-bat3 = <(3550)>;
+	com-fg-meter-resistance = <(100)>;
+	com-r-fg-value = <(0)>;
+	enable-tmp-intr-suspend = <(0)>;
+	active-table = <(5)>;
+	multi-temp-gauge0 = <(1)>;
+#include "mediatek/bat_setting/selene_battery_table.dtsi"
 };
 
 /*

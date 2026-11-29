@@ -26,7 +26,7 @@
 
 / {
 	board_id: board_id {
-		compatible = "mediatek,board_id";
+		compatible = "xiaomi,selene", "mediatek,board_id";
 	};
 
 	dsi_err_flag: dsi_err_flag {
