@@ -36,6 +36,17 @@ config DEVICE_MODULES_MMC_MTK_PRO
 
 	  If unsure, say N.
 
+config DEVICE_MODULES_MMC_MTK_BOOTDEVICE
+	bool "Name the boot eMMC host bootdevice"
+	depends on DEVICE_MODULES_MMC_MTK_PRO
+	help
+	  Rename the platform device of the eMMC host the system booted from
+	  to "bootdevice", as the 4.19 MediaTek kernels did. Android userspace
+	  of devices that launched with such kernels refers to its partitions
+	  as /dev/block/platform/bootdevice/by-name/<name>.
+
+	  If unsure, say N.
+
 config DEVICE_MODULES_MMC_CQHCI
 	tristate "Command Queue Host Controller Interface support"
 	depends on HAS_DMA
