@@ -96,8 +96,11 @@ fastboot reboot
 - Ramdisk stage1: extract dari boot image sebelumnya
   (`unpack_bootimg --boot_img <old> --out ...`, `zcat ramdisk | cpio -idm`),
   ganti 119 `.ko` dengan versi CI (hardlink `/lib/modules` ↔
-  `/first_stage_ramdisk/lib/modules` dipertahankan), re-pack
-  `find . -print0 | cpio -o -H newc | gzip -9`.
+  `/first_stage_ramdisk/lib/modules` dipertahankan; `cp` lalu `ln -f`),
+  re-pack `find . -print0 | cpio --null -o -H newc | gzip -9`.
+  **`--null` wajib**: tanpa itu cpio membaca seluruh daftar NUL sebagai satu
+  nama file, archive-nya cuma trailer 512 B dan boot image jadi tanpa modul.
+  Cek hasil: `zcat ramdisk | cpio -t | grep -c '\.ko$'` harus 238.
 - Verifikasi sebelum flash: `tail -c <size> Image.gz-dtb` == `dist/dtb/mt6768.dtb`;
   `sha256sum` module di ramdisk == di `dist/vendor_dlkm`/`gki_modules`;
   base DTB punya 11 anchor LK + 59 symbol yang stock dtbo butuhkan
