@@ -7,6 +7,7 @@
 #include <linux/bitops.h>
 #include <linux/backlight.h>
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/jiffies.h>
@@ -377,6 +378,13 @@ static const struct backlight_ops ktd3137_bl_ops = {
 	.update_status = ktd3137_update_status,
 };
 
+#if IS_ENABLED(CONFIG_MATCH_XIAOMI)
+static void ktd3137_put_gpio(void *data)
+{
+	gpiod_put(data);
+}
+#endif
+
 static int ktd3137_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
@@ -434,6 +442,40 @@ static int ktd3137_probe(struct i2c_client *client)
 	if (IS_ERR(ktd->enable_gpio))
 		return dev_err_probe(dev, PTR_ERR(ktd->enable_gpio),
 				     "failed to get enable gpio\n");
+
+#if IS_ENABLED(CONFIG_MATCH_XIAOMI)
+	/*
+	 * Stock dtbo_a only places enable-gpios (GPIO160) on lm3697@36, not
+	 * on ktd@37. When the bootloader identifies this board as KTD3137
+	 * (":bklic=24"), lm3697_probe() already skipped it, so fall back to
+	 * claiming the shared enable GPIO from the sibling lm3697 node.
+	 */
+	if (!ktd->enable_gpio && selene_bklic() == 24) {
+		struct device_node *lm_np;
+		struct gpio_desc *gpiod;
+
+		lm_np = of_find_compatible_node(NULL, NULL, "ti,lm3697");
+		if (lm_np) {
+			gpiod = fwnode_gpiod_get_index(of_fwnode_handle(lm_np),
+						       "enable", 0,
+						       GPIOD_OUT_HIGH,
+						       "ktd3137-enable");
+			of_node_put(lm_np);
+			if (!IS_ERR(gpiod)) {
+				ret = devm_add_action_or_reset(dev,
+							       ktd3137_put_gpio,
+							       gpiod);
+				if (ret)
+					return ret;
+				ktd->enable_gpio = gpiod;
+			} else if (PTR_ERR(gpiod) != -ENOENT &&
+				   PTR_ERR(gpiod) != -ENOSYS) {
+				return dev_err_probe(dev, PTR_ERR(gpiod),
+						     "failed to get shared enable gpio\n");
+			}
+		}
+	}
+#endif
 
 	if (ktd->pwm_mode) {
 		ktd->pwm = devm_pwm_get(dev, NULL);
