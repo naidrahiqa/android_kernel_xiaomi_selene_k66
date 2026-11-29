@@ -2145,6 +2145,8 @@ static bool fts_detect_lcm_from_chosen(void)
 	return is_fts;
 }
 
+static bool fts_driver_registered;
+
 static int __init fts_ts_init(void)
 {
 	int ret = 0;
@@ -2152,18 +2154,21 @@ static int __init fts_ts_init(void)
 	FTS_FUNC_ENTER();
 	if (!fts_detect_lcm_from_chosen()) {
 		FTS_INFO("Non-FocalTech panel detected, skipping FocalTech SPI");
-		return -ENODEV;
+		return 0;
 	}
 	ret = spi_register_driver(&fts_ts_driver);
 	if (ret != 0)
 		FTS_ERROR("Focaltech touch screen driver init failed!");
+	else
+		fts_driver_registered = true;
 	FTS_FUNC_EXIT();
 	return ret;
 }
 
 static void __exit fts_ts_exit(void)
 {
-	spi_unregister_driver(&fts_ts_driver);
+	if (fts_driver_registered)
+		spi_unregister_driver(&fts_ts_driver);
 }
 
 module_init(fts_ts_init);
