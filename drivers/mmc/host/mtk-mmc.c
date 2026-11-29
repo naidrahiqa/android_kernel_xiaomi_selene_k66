@@ -5062,6 +5062,7 @@ static void msdc_uninstall_tracepoints(void)
 			tracepoint_probe_unregister(msdc_interests[i].tp,
 						    msdc_interests[i].func,
 						    NULL);
+			msdc_interests[i].init = false;
 		}
 	}
 }
@@ -5074,6 +5075,9 @@ static int msdc_install_tracepoints(struct msdc_host *host)
 	for_each_kernel_tracepoint(msdc_lookup_tracepoints, NULL);
 
 	FOR_EACH_INTEREST(i) {
+		if (msdc_interests[i].init)
+			continue;
+
 		if (msdc_interests[i].tp == NULL) {
 			dev_info(host->dev, "Error: tracepoint %s not found\n",
 				msdc_interests[i].name);

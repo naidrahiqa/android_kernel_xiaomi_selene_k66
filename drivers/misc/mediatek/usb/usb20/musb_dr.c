@@ -61,13 +61,19 @@ int mt_usb_set_vbus(struct otg_switch_mtk *otg_sx, int is_on)
 	dev_dbg(musb->controller, "%s: turn %s\n", __func__, is_on ? "on" : "off");
 
 	if (is_on) {
+		if (otg_sx->vbus_enabled)
+			return 0;
 		ret = regulator_enable(vbus);
 		if (ret) {
 			dev_info(musb->controller, "vbus regulator enable failed\n");
 			return ret;
 		}
+		otg_sx->vbus_enabled = true;
 	} else {
+		if (!otg_sx->vbus_enabled)
+			return 0;
 		regulator_disable(vbus);
+		otg_sx->vbus_enabled = false;
 	}
 
 	return 0;
