@@ -16,6 +16,8 @@
 #include <drm/drm_drv.h>
 #include <drm/drm_vblank.h>
 #include <linux/delay.h>
+#include <linux/module.h>
+#include <linux/workqueue.h>
 #include <linux/component.h>
 #include <linux/iommu.h>
 #include <linux/of_address.h>
@@ -9251,6 +9253,49 @@ static int mtk_drm_pm_notifier(struct notifier_block *notifier, unsigned long pm
 }
 #endif
 
+#if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
+/*
+ * selene bring-up gate.
+ *
+ * The very first modeset (fbcon's deferred takeover of the DRM framebuffer)
+ * hard-hangs the unit: the USB gadget dies a moment later, the AP watchdog
+ * does not reset it and no kernel log survives, so the hang point cannot be
+ * read afterwards. Keep fbdev registration - and therefore the deferred
+ * takeover - waiting for userspace instead of arming it during lateinit.
+ *
+ *   echo 1 > /sys/module/mediatek_drm/parameters/selene_fbdev_go
+ *
+ * starts it while a dmesg reader is attached. selene_fbdev_wait=0 restores
+ * the old "register immediately" behaviour.
+ */
+static int selene_fbdev_go;
+static int selene_fbdev_wait = 1;
+static struct delayed_work selene_fbdev_dw;
+static struct drm_device *selene_fbdev_drm;
+
+module_param_named(selene_fbdev_go, selene_fbdev_go, int, 0644);
+module_param_named(selene_fbdev_wait, selene_fbdev_wait, int, 0644);
+
+static void selene_fbdev_work(struct work_struct *work)
+{
+	static bool announced;
+
+	if (selene_fbdev_wait && !READ_ONCE(selene_fbdev_go)) {
+		if (!announced) {
+			announced = true;
+			pr_info("selene-display: fbdev init held back, write 1 to /sys/module/mediatek_drm/parameters/selene_fbdev_go to start the first modeset\n");
+		}
+		schedule_delayed_work(&selene_fbdev_dw, 2 * HZ);
+		return;
+	}
+
+	pr_info("selene-display: fbdev init start\n");
+	if (mtk_fbdev_init(selene_fbdev_drm))
+		DDPPR_ERR("mtk fbdev init failed\n");
+	pr_info("selene-display: fbdev init done, first modeset armed\n");
+}
+#endif
+
 static void mtk_drm_kms_lateinit(struct kthread_work *work)
 {
 	struct lateinit_task *task = container_of(work, struct lateinit_task, work);
@@ -9283,12 +9328,14 @@ static void mtk_drm_kms_lateinit(struct kthread_work *work)
 	/*
 	 * selene bring-up: no display userspace runs in the stage-1
 	 * ramdisk, so initialise the fbdev emulation here to give fbcon
-	 * a framebuffer and let the CRTC/DSI get enabled at boot.
+	 * a framebuffer and let the CRTC/DSI get enabled at boot. The work
+	 * is gated by selene_fbdev_go so the first modeset can be watched.
 	 */
-	pr_info("selene-display: lateinit fbdev init start\n");
-	if (mtk_fbdev_init(drm))
-		DDPPR_ERR("mtk fbdev init failed\n");
-	pr_info("selene-display: lateinit fbdev init done\n");
+	pr_info("selene-display: lateinit scheduling fbdev init, wait=%d\n",
+		selene_fbdev_wait);
+	selene_fbdev_drm = drm;
+	INIT_DELAYED_WORK(&selene_fbdev_dw, selene_fbdev_work);
+	schedule_delayed_work(&selene_fbdev_dw, 2 * HZ);
 #endif
 
 #if IS_ENABLED(CONFIG_MTK_DISP_MMDVFS_INIT_SEQUENCE)

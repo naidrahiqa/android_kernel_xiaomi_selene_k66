@@ -386,6 +386,8 @@ int mtk_fbdev_init(struct drm_device *dev)
 		return -EINVAL;
 
 	drm_fb_helper_prepare(dev, helper, 32, &mtk_drm_fb_helper_funcs);
+	pr_info("selene-display: fbdev helper prepared, crtc=%d conn=%d\n",
+		dev->mode_config.num_crtc, dev->mode_config.num_connector);
 
 	ret = drm_fb_helper_init(dev, helper);
 	if (ret) {
@@ -393,12 +395,14 @@ int mtk_fbdev_init(struct drm_device *dev)
 			ret);
 		goto fini;
 	}
+	pr_info("selene-display: fbdev helper init done\n");
 
 	ret = mtk_drm_fb_add_one_connector(dev, helper);
 	if (ret) {
 		dev_err(dev->dev, "failed to add connectors, %d\n", ret);
 		goto fini;
 	}
+	pr_info("selene-display: fbdev connector added, calling initial_config\n");
 
 	ret = drm_fb_helper_initial_config(helper);
 	if (ret) {
@@ -406,7 +410,7 @@ int mtk_fbdev_init(struct drm_device *dev)
 			ret);
 		goto fini;
 	}
-	DDPMSG("%s-\n", __func__);
+	pr_info("selene-display: fbdev initial_config returned %d\n", ret);
 
 	return 0;
 

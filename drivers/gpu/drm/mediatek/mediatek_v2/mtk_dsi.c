@@ -1477,6 +1477,7 @@ static void mtk_dsi_enable(struct mtk_dsi *dsi)
 		return;
 	}
 
+	pr_info("selene-display: dsi enable entry\n");
 	mtk_dsi_mask(dsi, DSI_CON_CTRL(dsi->driver_data), DSI_EN, DSI_EN);
 	if (dsi->driver_data->need_wait_fifo)
 		mtk_dsi_mask(dsi, DSI_CON_CTRL(dsi->driver_data), DSI_CM_WAIT_FIFO_FULL_EN,
@@ -2168,6 +2169,8 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(dsi->phy);
 
 	DDPDBG("%s+\n", __func__);
+	pr_info("selene-display: dsi poweron entry, stage=%d clk_refcnt=%d\n",
+		disp_helper_get_stage(), dsi->clk_refcnt);
 
 	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
 		if (++dsi->clk_refcnt != 1)
@@ -2259,6 +2262,7 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 			dev_err(dev, "Failed to enable digital clock: %d\n", ret);
 			goto err_disable_engine_clk;
 		}
+		pr_info("selene-display: dsi poweron clocks+phy on\n");
 	}
 
 	if (priv->data->mmsys_id == MMSYS_MT6991)
@@ -2280,6 +2284,7 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 			DSI_BYPASS_SHADOW, 0);
 
 	DDPDBG("%s-\n", __func__);
+	pr_info("selene-display: dsi poweron done\n");
 
 	return 0;
 
@@ -3597,6 +3602,7 @@ static void mtk_dsi_set_interrupt_enable(struct mtk_dsi *dsi)
 	} else
 		inten |= TE_RDY_INT_FLAG;
 
+	pr_info("selene-display: dsi inten=0x%x\n", inten);
 	writel(0, dsi->regs + DSI_INTSTA);
 	writel(inten, dsi->regs + DSI_INTEN);
 }
@@ -4072,6 +4078,8 @@ irqreturn_t mtk_dsi_irq_status(int irq, void *dev_id)
 		if (status)
 			writel(~status, dsi->regs + DSI_INTSTA);
 		writel(0, dsi->regs + DSI_INTEN);
+		pr_info_ratelimited("selene-display: dsi irq with top clk off, status=0x%x masked\n",
+			status);
 		return IRQ_HANDLED;
 	}
 

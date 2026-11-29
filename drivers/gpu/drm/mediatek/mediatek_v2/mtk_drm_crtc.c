@@ -13300,6 +13300,10 @@ void mtk_drm_crtc_enable(struct drm_crtc *crtc)
 		return;
 	}
 
+	pr_info("selene-display: crtc%u enable entry, enabled=%d ddp_mode=%d stage=%d\n",
+		crtc_id, mtk_crtc->enabled, mtk_crtc->ddp_mode,
+		disp_helper_get_stage());
+
 	CRTC_MMP_EVENT_START((int) crtc_id, enable,
 			mtk_crtc->enabled, 0);
 
@@ -13344,6 +13348,8 @@ void mtk_drm_crtc_enable(struct drm_crtc *crtc)
 	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
 		/* 1. power on mtcmos & init apsrc*/
 		mtk_drm_top_clk_prepare_enable(crtc);
+
+	pr_info("selene-display: crtc%u top clocks on\n", crtc_id);
 
 	/* vdisp get aging sensor value */
 	if (vdisp_func.query_aging_val && (crtc_id == 0))
@@ -13548,6 +13554,8 @@ void mtk_drm_crtc_enable(struct drm_crtc *crtc)
 	}
 
 end:
+	pr_info("selene-display: crtc%u enable end, enabled=%d\n",
+		crtc_id, mtk_crtc->enabled);
 	CRTC_MMP_EVENT_END((int) crtc_id, enable,
 			mtk_crtc->enabled, 0);
 

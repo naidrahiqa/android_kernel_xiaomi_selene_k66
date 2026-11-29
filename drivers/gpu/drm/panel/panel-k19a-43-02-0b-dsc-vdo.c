@@ -333,8 +333,11 @@ static int lcm_prepare(struct drm_panel *panel)
 	if (ctx->prepared)
 		return 0;
 
+	pr_info("selene-display: k19a prepare entry\n");
 	lcm_power_on(ctx);
+	pr_info("selene-display: k19a power on done\n");
 	lcm_panel_init(ctx);
+	pr_info("selene-display: k19a panel init done, err=%d\n", ctx->error);
 
 	ret = ctx->error;
 	if (ret < 0) {
@@ -359,12 +362,16 @@ static int lcm_enable(struct drm_panel *panel)
 	if (ctx->enabled)
 		return 0;
 
+	pr_info("selene-display: k19a enable entry, backlight=%s\n",
+		ctx->backlight ? "yes" : "no");
+
 	if (ctx->backlight) {
 		ctx->backlight->props.power = FB_BLANK_UNBLANK;
 		backlight_update_status(ctx->backlight);
 	}
 
 	lcm_backlight_bringup(ctx);
+	pr_info("selene-display: k19a enable done\n");
 
 	ctx->enabled = true;
 	return 0;
