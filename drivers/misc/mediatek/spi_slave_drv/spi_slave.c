@@ -436,8 +436,9 @@ static int spi_slave_probe(struct spi_device *spi)
 }
 static void spi_slave_remove(struct spi_device *spi)
 {
-	if (spi && spi->controller_data)
-		kfree(spi->controller_data);
+	if (spi)
+		spi->controller_data = NULL;
+	slv_data.spi = NULL;
 }
 static const struct of_device_id spi_slave_of_ids[] = {
 	{ .compatible = "mediatek,spi_slave" },
