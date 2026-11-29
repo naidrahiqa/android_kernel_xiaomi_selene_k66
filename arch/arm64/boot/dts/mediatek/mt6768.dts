@@ -503,6 +503,55 @@ aliases {
 			clock-names = "engine", "digital", "hs";
 			phys = <&mipi_tx_config0>;
 			phy-names = "dphy";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			bdg-gpios = <&pio 151 0>;
+
+			/*
+			 * Selene K19A panels. These must live in the base DTB:
+			 * the device keeps the stock dtbo_a (LK panics on a
+			 * custom dtbo), and the stock overlay carries no panel
+			 * node, so the kernel only sees what is described here.
+			 * mtk_dsi picks the child whose lk-lcm-name matches the
+			 * LCM_name LK put in bootargs; the of_graph link points
+			 * at the physical 43_02_0b panel as the default.
+			 */
+			panel1@0 {
+				compatible = "k19a_36_02_0a_dsc_vdo,lcm";
+				lk-lcm-name = "36_02_0a";
+				reg = <0>;
+				reset-gpios = <&pio 45 0>;
+				bias-gpios = <&pio 165 0>, <&pio 169 0>;
+			};
+
+			panel2@1 {
+				compatible = "k19a_43_02_0b_dsc_vdo,lcm";
+				lk-lcm-name = "43_02_0b";
+				reg = <1>;
+				reset-gpios = <&pio 45 0>;
+				bias-gpios = <&pio 165 0>, <&pio 169 0>;
+				port {
+					panel_in1: endpoint {
+						remote-endpoint = <&dsi_out>;
+					};
+				};
+			};
+
+			panel3@2 {
+				compatible = "k19a_36_03_0c_dsc_vdo,lcm";
+				lk-lcm-name = "36_03_0c";
+				reg = <2>;
+				reset-gpios = <&pio 45 0>;
+				bias-gpios = <&pio 165 0>, <&pio 169 0>;
+			};
+
+			ports {
+				port {
+					dsi_out: endpoint {
+						remote-endpoint = <&panel_in1>;
+					};
+				};
+			};
 		};
 
 		bdg_support: bdg_support {
