@@ -162,3 +162,8 @@ x509.genkey
 
 # Documentation toolchain
 sphinx_*/
+
+# Local AI agent skills (machine-specific, do not commit)
+/.agents/skills
+/.claude/skills
+/.opencode/skills
