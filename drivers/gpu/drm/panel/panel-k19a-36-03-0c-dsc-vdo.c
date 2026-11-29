@@ -620,6 +620,25 @@ static bool lcm_is_active_panel(struct device_node *panel_node)
 			}
 			if (!lcm_str)
 				of_property_read_string(chosen, "atag,videolfb-lcmname", &lcm_str);
+			/*
+			 * selene: the stock dtbo always sets
+			 * atag,videolfb-lcmname to a generic panel name
+			 * (nt36672c...) that matches no K19A panel. Before
+			 * declaring this node inactive, also try the LCM_name
+			 * LK appends to bootargs for the panel it actually
+			 * brought up.
+			 */
+			if (lcm_str && *lcm_str && !strstr(lcm_str, lk_key)) {
+				const char *boot_lcm = NULL;
+
+				if (!of_property_read_string(chosen, "bootargs",
+							     &boot_lcm) &&
+				    boot_lcm && *boot_lcm &&
+				    strstr(boot_lcm, lk_key)) {
+					of_node_put(chosen);
+					return true;
+				}
+			}
 			if (!lcm_str)
 				of_property_read_string(chosen, "bootargs", &lcm_str);
 			if (lcm_str && *lcm_str) {
