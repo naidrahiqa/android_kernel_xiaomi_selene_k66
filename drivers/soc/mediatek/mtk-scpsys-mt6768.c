@@ -289,6 +289,7 @@ static const struct of_device_id of_scpsys_match_tbl[] = {
 		/* sentinel */
 	}
 };
+MODULE_DEVICE_TABLE(of, of_scpsys_match_tbl);
 
 static int mt6768_scpsys_probe(struct platform_device *pdev)
 {
