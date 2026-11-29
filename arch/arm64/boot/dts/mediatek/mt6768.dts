@@ -995,6 +995,7 @@ transparent_hugepage=never";
 		compatible = "microtrust,utos";
 		interrupts = <GIC_SPI 299 IRQ_TYPE_EDGE_RISING>,
 			<GIC_SPI 300 IRQ_TYPE_EDGE_RISING>;
+		microtrust,real-drv = <1>;
 	};
 	utos_tester {
 		compatible = "microtrust,tester-v1";
@@ -5691,6 +5692,10 @@ transparent_hugepage=never";
 	regulator-always-on;
 };
 
+&mt_pmic_vdram2_ldo_reg {
+	regulator-always-on;
+};
+
 &mt_pmic_vcore_buck_reg {
 	regulator-always-on;
 };
@@ -5751,6 +5756,10 @@ transparent_hugepage=never";
 	regulator-always-on;
 };
 &mt_pmic_vaud28_ldo_reg {
+	regulator-always-on;
+};
+
+&mt_pmic_va09_ldo_reg {
 	regulator-always-on;
 };
 
