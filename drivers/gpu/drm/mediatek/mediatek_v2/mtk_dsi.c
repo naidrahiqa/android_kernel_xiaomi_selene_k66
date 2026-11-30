@@ -15084,7 +15084,9 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 
 	if (!dsi->is_slave) {
 		remote_node = mtk_dsi_find_lk_panel_node(dev->of_node);
-		if (!remote_node) {
+		if (remote_node)
+			bdg_config_panel(remote_node);
+		else {
 			endpoint = of_graph_get_next_endpoint(dev->of_node, NULL);
 			if (endpoint) {
 				remote_node = of_graph_get_remote_port_parent(endpoint);

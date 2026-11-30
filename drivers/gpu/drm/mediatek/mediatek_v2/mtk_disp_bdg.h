@@ -136,6 +136,8 @@ void bdg_request_eint_irq(void);
 //void bdg_free_eint_irq(void);
 void bdg_rx_reset(void *cmdq);
 bool is_bdg_supported(void);
+struct device_node;
+void bdg_config_panel(struct device_node *panel);
 void bdg_clk_buf_nfc(bool onoff);
 /***** NFC SRCLKENAI0 Interrupt Handler +++ *****/
 irqreturn_t nfc_eint_thread_handler(int irq, void *data);

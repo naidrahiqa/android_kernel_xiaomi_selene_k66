@@ -290,6 +290,29 @@ static void bdg_config_init(struct device_node *node)
 #endif
 }
 
+/*
+ * The bridge clocking depends on the panel: let the panel node that the
+ * bootloader selected override the board wide bdg-mm-clk and
+ * bdg-rxtx-ratio of the bdg_enabled node.
+ */
+void bdg_config_panel(struct device_node *panel)
+{
+	u32 val;
+
+	if (!panel || !is_bdg_supported())
+		return;
+
+	if (!of_property_read_u32(panel, "bdg-mm-clk", &val)) {
+		bdg_mm_clk = val;
+		DDPMSG("%s: %pOFn: bdg_mm_clk:%u\n", __func__, panel, val);
+	}
+
+	if (!of_property_read_u32(panel, "bdg-rxtx-ratio", &val)) {
+		bdg_rxtx_ratio = val;
+		DDPMSG("%s: %pOFn: bdg_rxtx_ratio:%u\n", __func__, panel, val);
+	}
+}
+
 bool is_bdg_supported(void)
 {
 	if (is_support_bdg == -1) {
