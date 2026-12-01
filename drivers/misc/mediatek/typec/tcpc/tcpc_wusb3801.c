@@ -37,7 +37,6 @@
 #include "inc/tcpci_typec.h"
 #include "inc/wusb3801.h"
 
-#define __TEST_CC_PATCH__
 
 #define WUSB3801_DRV_VERSION	"2.0.1_MTK"
 
@@ -61,19 +60,12 @@ struct wusb3801_chip {
 	struct delayed_work first_check_typec_work;
 
 	int irq_gpio;
-#ifdef __TEST_CC_PATCH__
-	uint8_t cc_test_flag;
-	uint8_t cc_sts;
-#endif /* __TEST_CC_PATCH__ */
 	uint8_t dev_id;
 	uint8_t dev_sub_id;
 	int irq;
 	int chip_id;
 };
 
-#ifdef __TEST_CC_PATCH__
-static uint8_t typec_cc_orientation;
-#endif /* __TEST_CC_PATCH__ */
 
 static int wusb3801_read_device(void *client, u32 reg, int len, void *dst)
 {
@@ -180,37 +172,6 @@ static inline int wusb3801_i2c_read8(struct tcpc_device *tcpc, u8 reg)
 	return wusb3801_reg_read(chip->client, reg);
 }
 
-#ifdef __TEST_CC_PATCH__
-static int test_cc_patch(struct wusb3801_chip *chip)
-{
-	int rc;
-	int ret;
-	struct device *cdev = &chip->client->dev;
-
-	dev_err(cdev, "%s\n", __func__);
-
-	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_02, 0x82);
-	msleep(100);
-	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_09, 0xC0);
-	msleep(100);
-	rc = wusb3801_i2c_read8(chip->tcpc, WUSB3801_REG_TEST0);
-	msleep(10);
-	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_09, 0x00);
-	msleep(10);
-	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_02, 0x80);
-	msleep(10);
-	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_02, 0x00);
-	dev_err(cdev, "%s rc = [0x%02x]\n", __func__, rc);
-	ret = wusb3801_i2c_read8(chip->tcpc, WUSB3801_REG_TEST_02);
-	if (ret >= 0 && (ret & WUSB3801_FORCE_ERR_RCY_MASK)) {
-		pr_err("wusb3801 [%s] enter error recovery :0x%x\n",
-		       __func__, ret);
-		wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_02, 0x00);
-		wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_TEST_09, 0x00);
-	}
-	return BITS_GET(rc, 0x40);
-}
-#endif /* __TEST_CC_PATCH__ */
 
 static int first_check_flag;
 static void wusb3801_irq_work_handler(struct kthread_work *work)
@@ -249,14 +210,6 @@ static void wusb3801_irq_work_handler(struct kthread_work *work)
 	pr_info("sts[0x%02x], type[0x%02x]\n", status, type);
 
 	if (int_sts & WUSB3801_INT_DETACH) {
-#ifdef __TEST_CC_PATCH__
-		if (chip->cc_test_flag == 1) {
-			pr_err("%s: test_cc_patch not used int and return\n",
-			       __func__);
-			goto unlock;
-		}
-		typec_cc_orientation = 0x0;
-#endif /* __TEST_CC_PATCH__ */
 		tcpc->typec_attach_new = TYPEC_UNATTACHED;
 		tcpci_notify_typec_state(tcpc);
 		if (tcpc->typec_attach_old == TYPEC_ATTACHED_SRC) {
@@ -267,33 +220,6 @@ static void wusb3801_irq_work_handler(struct kthread_work *work)
 	}
 
 	if (int_sts & WUSB3801_INT_ATTACH) {
-#ifdef __TEST_CC_PATCH__
-		if (chip->dev_sub_id != 0xA0) {
-			if (chip->cc_test_flag == 0 &&
-			    BITS_GET(rc, WUSB3801_CC_STS_MASK) == 0) {
-				chip->cc_sts = test_cc_patch(chip);
-				chip->cc_test_flag = 1;
-				pr_err("%s: cc_sts[0x%02x]\n",
-				       __func__, chip->cc_sts);
-				goto unlock;
-			}
-			if (chip->cc_test_flag == 1) {
-				chip->cc_test_flag = 0;
-				if (BITS_GET(rc, WUSB3801_CC_STS_MASK) == 0) {
-					if (chip->cc_sts == WUSB3801_CC2_CONNECTED)
-						rc |= 0x02;
-					else if (chip->cc_sts == WUSB3801_CC1_CONNECTED)
-						rc |= 0x01;
-					pr_err("%s: cc_test_patch rc[0x%02x]\n",
-					       __func__, rc);
-				} else {
-					pr_err("%s: rc[0x%x], cc is not null\n",
-					       __func__, rc);
-				}
-			}
-		}
-		typec_cc_orientation = BITS_GET(rc, WUSB3801_CC_STS_MASK);
-#endif /* __TEST_CC_PATCH__ */
 		switch (type) {
 		case WUSB3801_TYPE_SNK:
 			if (tcpc->typec_attach_new != TYPEC_ATTACHED_SRC) {
@@ -545,13 +471,6 @@ static void wusb3801_first_check_typec_work(struct work_struct *work)
 	int status, type, rc, int_sts;
 
 	tcpci_lock_typec(chip->tcpc);
-#ifdef __TEST_CC_PATCH__
-	if (chip->cc_test_flag == 1 || typec_cc_orientation != 0) {
-		pr_err("%s: first enter interrupt and return\n", __func__);
-		tcpci_unlock_typec(chip->tcpc);
-		return;
-	}
-#endif
 	/* get interrupt */
 	rc = wusb3801_i2c_read8(chip->tcpc, WUSB3801_REG_INTERRUPT);
 	if (rc < 0) {
@@ -576,30 +495,6 @@ static void wusb3801_first_check_typec_work(struct work_struct *work)
 	pr_info("sts[0x%02x], type[0x%02x]\n", status, type);
 
 	if (status) {
-#ifdef __TEST_CC_PATCH__
-		if (chip->dev_sub_id != 0xA0) {
-			if (chip->cc_test_flag == 0 &&
-			    BITS_GET(rc, WUSB3801_CC_STS_MASK) == 0 &&
-			    type == WUSB3801_TYPE_SRC) {
-				chip->cc_sts = test_cc_patch(chip);
-				chip->cc_test_flag = 1;
-				pr_err("%s: cc_sts[0x%02x]\n",
-				       __func__, chip->cc_sts);
-				tcpci_unlock_typec(chip->tcpc);
-				return;
-			}
-			if (chip->cc_test_flag == 1) {
-				chip->cc_test_flag = 0;
-				if (chip->cc_sts == WUSB3801_CC2_CONNECTED)
-					rc |= 0x02;
-				else if (chip->cc_sts == WUSB3801_CC1_CONNECTED)
-					rc |= 0x01;
-				pr_err("%s: cc_test_patch rc[0x%02x]\n",
-				       __func__, rc);
-			}
-		}
-		typec_cc_orientation = BITS_GET(rc, WUSB3801_CC_STS_MASK);
-#endif /* __TEST_CC_PATCH__ */
 		switch (type) {
 		case WUSB3801_TYPE_SNK:
 			chip->tcpc->typec_attach_new = TYPEC_ATTACHED_SRC;
@@ -741,16 +636,6 @@ static ssize_t wusb3801_regdump_show(struct device *dev,
 
 static DEVICE_ATTR_RO(wusb3801_regdump);
 
-#ifdef __TEST_CC_PATCH__
-static ssize_t typec_cc_orientation_show(struct device *dev,
-					 struct device_attribute *attr,
-					 char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "cc_sts (%d)\n", typec_cc_orientation);
-}
-
-static DEVICE_ATTR_RO(typec_cc_orientation);
-#endif /* __TEST_CC_PATCH__ */
 
 static int wusb3801_i2c_probe(struct i2c_client *client)
 {
@@ -789,12 +674,6 @@ static int wusb3801_i2c_probe(struct i2c_client *client)
 
 	chip->dev = &client->dev;
 	chip->client = client;
-#ifdef __TEST_CC_PATCH__
-	chip->cc_sts = 0xFF;
-	chip->cc_test_flag = 0;
-	chip->dev_sub_id = dev_sub_id;
-	typec_cc_orientation = 0;
-#endif /* __TEST_CC_PATCH__ */
 	sema_init(&chip->io_lock, 1);
 	sema_init(&chip->suspend_lock, 1);
 	i2c_set_clientdata(client, chip);
@@ -826,15 +705,6 @@ static int wusb3801_i2c_probe(struct i2c_client *client)
 		ret = -ENODEV;
 		goto err_create_fregdump_file;
 	}
-#ifdef __TEST_CC_PATCH__
-	ret = device_create_file(&client->dev, &dev_attr_typec_cc_orientation);
-	if (ret < 0) {
-		dev_err(&client->dev,
-			"failed to create dev_attr_typec_cc_orientation\n");
-		ret = -ENODEV;
-		goto err_create_file;
-	}
-#endif /* __TEST_CC_PATCH__ */
 
 	wusb3801_i2c_write8(chip->tcpc, WUSB3801_REG_CONTROL0, 0x24);
 
@@ -850,10 +720,6 @@ static int wusb3801_i2c_probe(struct i2c_client *client)
 	pr_info("%s probe OK!\n", __func__);
 	return 0;
 
-#ifdef __TEST_CC_PATCH__
-err_create_file:
-	device_remove_file(&client->dev, &dev_attr_wusb3801_regdump);
-#endif /* __TEST_CC_PATCH__ */
 err_create_fregdump_file:
 	if (chip->irq > 0)
 		devm_free_irq(chip->dev, chip->irq, chip);
@@ -878,9 +744,6 @@ static void wusb3801_i2c_remove(struct i2c_client *client)
 		if (chip->irq_worker_task)
 			kthread_stop(chip->irq_worker_task);
 		tcpc_device_unregister(chip->dev, chip->tcpc);
-#ifdef __TEST_CC_PATCH__
-		device_remove_file(&client->dev, &dev_attr_typec_cc_orientation);
-#endif /* __TEST_CC_PATCH__ */
 		device_remove_file(&client->dev, &dev_attr_wusb3801_regdump);
 		wakeup_source_unregister(chip->i2c_wake_lock);
 		wakeup_source_unregister(chip->irq_wake_lock);

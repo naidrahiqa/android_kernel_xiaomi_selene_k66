@@ -240,7 +240,6 @@
 #define REVERSE_CHG_DRP					0X03
 #define REVERSE_CHG_TEST				0X04
 
-extern uint8_t     typec_cc_orientation;
 bool first_check = true;
 struct fusb303_chip *chip_chg;
 struct i2c_client *g_client;
@@ -1645,7 +1644,7 @@ static void fusb303_orient_changed(struct fusb303_chip *chip)
 	} else {
 		chip->orientation = FUSB303_ORIENT_NONE;
 	}
-	typec_cc_orientation = chip->orientation;
+
 	dev_info(cdev, "orientation[0x%02x]\n", chip->orientation);
 	return;
 }
@@ -1757,7 +1756,6 @@ static void fusb303_detach(struct fusb303_chip *chip)
 	chip->bc_lvl = FUSB303_SNK_0MA;
 	chip->ufp_power = 0;
 
-	typec_cc_orientation = 0x0;
 	dev_err(cdev, "%s: typec_attach_old= %d\n",
 			__func__, chip->tcpc->typec_attach_old);
 	chip->tcpc->typec_attach_new = TYPEC_UNATTACHED;
