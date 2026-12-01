@@ -16,8 +16,6 @@
 #include "mali_kbase_config_platform.h"
 #include "platform/mtk_platform_common.h"
 #include "mtk_gpufreq.h"
-#include <mtk_gpu_log.h>
-#include "mtk_idle.h"
 
 #define MALI_TAG						"[GPU/MALI]"
 #define mali_pr_info(fmt, args...)		pr_info(MALI_TAG"[INFO]"fmt, ##args)
@@ -102,22 +100,21 @@ static int pm_callback_power_on_nolock(struct kbase_device *kbdev)
 	aee_rr_rec_gpu_dvfs_status(0x1 | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
 #endif
 
-	/* Turn on VGPU / VSRAM_GPU Buck */
-	mt_gpufreq_voltage_enable_set(1);
+	/* Turn on VGPU / VSRAM_GPU, the GPU MTCMOS and its clocks */
+	if (gpufreq_power_control(GPU_PWR_ON) < 0) {
+		mali_pr_info("@%s: gpufreq_power_control failed\n", __func__);
+		return 0;
+	}
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0x2 | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
 #endif
 
-	/* Turn on GPU MTCMOS */
-	mt_gpufreq_enable_MTCMOS();
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0x3 | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
 #endif
 
-	/* enable Clock Gating */
-	mt_gpufreq_enable_CG();
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0x4 | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
@@ -139,7 +136,7 @@ static int pm_callback_power_on_nolock(struct kbase_device *kbdev)
 
 	/* Resume frequency before power off */
 	mtk_common_pm_mfg_active();
-	mt_gpufreq_target(g_curFreqID, true);
+	gpufreq_commit(TARGET_GPU, g_curFreqID);
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0x7 | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
@@ -164,7 +161,7 @@ static void pm_callback_power_off_nolock(struct kbase_device *kbdev)
 #endif
 
 	mtk_common_pm_mfg_idle();
-	g_curFreqID = mt_gpufreq_get_cur_freq_index();
+	g_curFreqID = gpufreq_get_cur_oppidx(TARGET_GPU);
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0xA | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
@@ -176,22 +173,18 @@ static void pm_callback_power_off_nolock(struct kbase_device *kbdev)
 	aee_rr_rec_gpu_dvfs_status(0xB | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
 #endif
 
-	/* disable Clock Gating */
-	mt_gpufreq_disable_CG();
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0xC | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
 #endif
 
-	/* Turn off GPU MTCMOS */
-	mt_gpufreq_disable_MTCMOS();
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0xD | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
 #endif
 
-	/* Turn off VGPU / VSRAM_GPU Buck */
-	mt_gpufreq_voltage_enable_set(0);
+	/* Turn off the GPU clocks, its MTCMOS and VGPU / VSRAM_GPU */
+	gpufreq_power_control(GPU_PWR_OFF);
 
 #ifdef MT_GPUFREQ_SRAM_DEBUG
 	aee_rr_rec_gpu_dvfs_status(0xE | (aee_rr_curr_gpu_dvfs_status() & 0xF0));
