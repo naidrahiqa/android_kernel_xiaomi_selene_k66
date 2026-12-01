@@ -5938,6 +5938,8 @@ transparent_hugepage=never";
 };
 
 &mtk_gauge {
+	/* The vendor gauge daemon speaks the 4.19 netlink protocol. */
+	mediatek,kernel-gauge-algo;
 	difference-fullocv-ith = <(250)>;
 	shutdown-1-time = <(5)>;
 	keep-100-percent = <(1)>;
