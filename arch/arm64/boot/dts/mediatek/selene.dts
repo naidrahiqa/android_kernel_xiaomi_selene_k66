@@ -868,4 +868,6 @@
 
 #include "mediatek/selene/cust.dtsi"
 #include "mediatek/cust_mt6768_selene_camera.dtsi"
+#include "mediatek/selene/sysirq.dtsi"
+
 /* End of this file, DO NOT ADD ANYTHING HERE */
