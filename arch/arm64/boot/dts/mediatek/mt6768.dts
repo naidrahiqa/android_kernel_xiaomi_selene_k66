@@ -3810,6 +3810,9 @@ transparent_hugepage=never";
 			"mtcmos_mfg_core0",
 			"mtcmos_mfg_core1";
 
+		vgpu-supply = <&mt_pmic_vgpu_buck_reg>;
+		vsram_gpu-supply = <&mt_pmic_vsram_gpu_ldo_reg>;
+
 		nvmem-cells = <&efuse_segment>;
 		nvmem-cell-names = "efuse_segment_cell";
 	};
