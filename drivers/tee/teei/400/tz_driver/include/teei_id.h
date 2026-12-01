@@ -7,7 +7,11 @@
 
 #ifndef __TEEI_ID_H_
 #define __TEEI_ID_H_
+#include <asm/barrier.h>
 #include <asm/cacheflush.h>
+#ifdef CONFIG_ARM64
+#include <asm/cputype.h>
+#endif
 
 #define SMC_ENOMEM          7
 #define SMC_EOPNOTSUPP      6
@@ -88,15 +92,24 @@ enum teei_cmd_type {
  * ***************************************************************/
 static inline void Flush_Dcache_By_Area(unsigned long start, unsigned long end)
 {
-//	if (boot_soter_flag == START_STATUS) {
-//#ifdef CONFIG_ARM64
-//		__flush_dcache_area((void *)start, (end - start));
-//#else
-//		__cpuc_flush_dcache_area((void *)start, (end - start));
-//#endif
-//	}
+	if (boot_soter_flag == START_STATUS) {
+#ifdef CONFIG_ARM64
+		unsigned long line = 4UL << ((read_cpuid_cachetype() >> 16) & 0xf);
+		unsigned long addr = start & ~(line - 1);
 
-
+		/*
+		 * __flush_dcache_area() is gone, and its successor
+		 * dcache_clean_inval_poc() is not exported: clean and
+		 * invalidate to the PoC by hand, like the invalidate helper.
+		 */
+		dsb(sy);
+		for (; addr < end; addr += line)
+			asm volatile("dc civac, %0" : : "r" (addr) : "memory");
+		dsb(sy);
+#else
+		__cpuc_flush_dcache_area((void *)start, (end - start));
+#endif
+	}
 }
 
 /******************************************************************
