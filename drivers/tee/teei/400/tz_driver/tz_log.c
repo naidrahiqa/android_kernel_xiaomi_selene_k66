@@ -419,7 +419,7 @@ int tz_log_probe(struct platform_device *pdev)
 	s->dev = &pdev->dev;
 	s->get = 0;
 	s->read_get = 0;
-	s->log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO,
+	s->log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO | GFP_DMA32,
 				   get_order(TZ_LOG_SIZE));
 	if (!s->log_pages) {
 		result = -ENOMEM;
@@ -427,7 +427,7 @@ int tz_log_probe(struct platform_device *pdev)
 	}
 	s->log = page_address(s->log_pages);
 
-	s->boot_log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO,
+	s->boot_log_pages = alloc_pages(GFP_KERNEL | __GFP_ZERO | GFP_DMA32,
 				   get_order(TZ_LOG_SIZE));
 	if (!s->boot_log_pages) {
 		result = -ENOMEM;

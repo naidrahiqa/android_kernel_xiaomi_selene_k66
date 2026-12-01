@@ -47,7 +47,7 @@ static unsigned long create_notify_queue(unsigned long size)
 
 	/* Create the double NQ buffer. */
 #ifdef UT_DMA_ZONE
-	buff_addr = (unsigned long) __get_free_pages(GFP_KERNEL | GFP_DMA,
+	buff_addr = (unsigned long) __get_free_pages(GFP_KERNEL | GFP_DMA32,
 					get_order(ROUND_UP(size, SZ_4K)));
 #else
 	buff_addr = (unsigned long) __get_free_pages(GFP_KERNEL,

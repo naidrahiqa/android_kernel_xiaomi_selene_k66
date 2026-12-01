@@ -56,7 +56,7 @@ static long register_shared_param_buf(struct service_handler *handler)
 	}
 
 #ifdef UT_DMA_ZONE
-	handler->param_buf = (void *)__get_free_pages(GFP_KERNEL | GFP_DMA,
+	handler->param_buf = (void *)__get_free_pages(GFP_KERNEL | GFP_DMA32,
 				get_order(ROUND_UP(handler->size, SZ_4K)));
 #else
 	handler->param_buf = (void *)__get_free_pages(GFP_KERNEL,
