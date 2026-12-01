@@ -31,6 +31,11 @@
 
 	mgm: mgm {
 		compatible = "arm,physical-memory-group-manager";
+		/*
+		 * The r56p0 kbase driver of selene has no physical memory group
+		 * manager, and would defer its probe forever waiting for one.
+		 */
+		status = "disabled";
 	};
 
 aliases {
