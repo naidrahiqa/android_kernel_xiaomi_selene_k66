@@ -3355,6 +3355,17 @@ int battery_init(struct platform_device *pdev)
 	b_recovery_mode = is_recovery_mode(gm);
 	gm->is_probe_done = true;
 
+	/*
+	 * Devices whose user space has no matching gauge daemon select the
+	 * kernel algorithm, as recovery mode does.
+	 */
+	if (of_property_read_bool(pdev->dev.of_node,
+				  "mediatek,kernel-gauge-algo")) {
+		bm_err(gm, "[%s]: kernel gauge algorithm selected by DT\n",
+		       __func__);
+		b_recovery_mode = true;
+	}
+
 	if (ret == 0 && b_recovery_mode == 0)
 		bm_err(gm, "[%s]: daemon mode DONE\n", __func__);
 	else {
