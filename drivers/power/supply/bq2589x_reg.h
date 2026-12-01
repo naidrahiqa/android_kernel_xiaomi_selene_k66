@@ -470,6 +470,7 @@ struct bq2589x {
 	struct bq2589x_platform_data *platform_data;
 	struct charger_device *chg_dev;
 	struct delayed_work read_byte_work;
+	struct delayed_work cdp_work;
 
 	struct power_supply *psy;
 	struct power_supply *bat_psy;
@@ -486,5 +487,7 @@ extern int bq2589x_is_enable_hiz(struct charger_device *chg_dev, bool *en);
 extern bool bq2589x_is_usb_type(void);
 extern int bq2589x_get_hub(struct charger_device *chgdev);
 extern int bq2589x_enable_ship(struct charger_device *chgdev, bool en);
+extern bool bq2589x_get_cdp_status(void);
+extern void bq2589x_register_cdp_resume_cb(void (*cb)(void));
 extern int thub_plug_flag;
 #endif

@@ -37,6 +37,10 @@
 #include "inc/tcpci_typec.h"
 #include "inc/wusb3801.h"
 
+#if IS_ENABLED(CONFIG_CHARGER_BQ2589X)
+#include <linux/power_supply.h>
+#include "bq2589x_reg.h"
+#endif
 
 #define WUSB3801_DRV_VERSION	"2.0.1_MTK"
 
@@ -66,6 +70,10 @@ struct wusb3801_chip {
 	int chip_id;
 };
 
+#if IS_ENABLED(CONFIG_CHARGER_BQ2589X)
+static bool g_irq_3801_flag;
+static struct wusb3801_chip *g_3801_chip;
+#endif
 
 static int wusb3801_read_device(void *client, u32 reg, int len, void *dst)
 {
@@ -247,9 +255,33 @@ unlock:
 	tcpci_unlock_typec(tcpc);
 }
 
+#if IS_ENABLED(CONFIG_CHARGER_BQ2589X)
+static void wusb3801_intr_handler_resume(void)
+{
+	if (g_irq_3801_flag && g_3801_chip) {
+		g_irq_3801_flag = false;
+		pr_err("%s:ljj  g_irq_3801_flag is true\n", __func__);
+		__pm_wakeup_event(g_3801_chip->irq_wake_lock,
+				  WUSB3801_IRQ_WAKE_TIME);
+		kthread_queue_work(&g_3801_chip->irq_worker,
+				   &g_3801_chip->irq_work);
+	}
+}
+#endif
+
 static irqreturn_t wusb3801_intr_handler(int irq, void *data)
 {
 	struct wusb3801_chip *chip = data;
+
+#if IS_ENABLED(CONFIG_CHARGER_BQ2589X)
+	if (bq2589x_get_cdp_status()) {
+		pr_err("%s:ljj  bq2589x_get_cdp_status is true,returned!!!\n",
+		       __func__);
+		g_irq_3801_flag = true;
+		g_3801_chip = chip;
+		return IRQ_HANDLED;
+	}
+#endif
 
 	__pm_wakeup_event(chip->irq_wake_lock, WUSB3801_IRQ_WAKE_TIME);
 	kthread_queue_work(&chip->irq_worker, &chip->irq_work);
@@ -717,6 +749,10 @@ static int wusb3801_i2c_probe(struct i2c_client *client)
 		pr_err("from 0x%02x read 0x%02x\n", (uint8_t)i, rc);
 	}
 
+#if IS_ENABLED(CONFIG_CHARGER_BQ2589X)
+	bq2589x_register_cdp_resume_cb(wusb3801_intr_handler_resume);
+#endif
+
 	pr_info("%s probe OK!\n", __func__);
 	return 0;
 
@@ -738,6 +774,10 @@ static void wusb3801_i2c_remove(struct i2c_client *client)
 	struct wusb3801_chip *chip = i2c_get_clientdata(client);
 
 	if (chip) {
+#if IS_ENABLED(CONFIG_CHARGER_BQ2589X)
+		bq2589x_register_cdp_resume_cb(NULL);
+		g_3801_chip = NULL;
+#endif
 		cancel_delayed_work_sync(&chip->first_check_typec_work);
 		if (chip->irq > 0)
 			devm_free_irq(chip->dev, chip->irq, chip);

@@ -45,6 +45,9 @@ bool update;
 bool force_discharging_flag;
 int thub_plug_flag;
 bool pd_type;
+static bool cdp_detect;
+static bool cdp_unattach;
+static void (*wusb3801_cdp_resume_cb)(void);
 
 #define NULL ((void *)0)
 
@@ -1144,6 +1147,55 @@ int bq2589x_get_usb_type(struct bq2589x *bq, int *type)
 EXPORT_SYMBOL(bq2589x_get_usb_type);
 
 
+bool bq2589x_get_cdp_status(void)
+{
+	return cdp_detect;
+}
+EXPORT_SYMBOL_GPL(bq2589x_get_cdp_status);
+
+void bq2589x_register_cdp_resume_cb(void (*cb)(void))
+{
+	wusb3801_cdp_resume_cb = cb;
+}
+EXPORT_SYMBOL_GPL(bq2589x_register_cdp_resume_cb);
+
+static void bq2589x_cdp_work(struct work_struct *work)
+{
+	int timer_count = 0;
+	struct bq2589x *bq = container_of(work, struct bq2589x, cdp_work.work);
+
+	while (1) {
+		if (timer_count >= 10 && cdp_unattach) {
+			bq2589x_get_usb_type(bq, &bq->psy_usb_type);
+			power_supply_changed(bq->psy);
+			cdp_detect = false;
+			if (wusb3801_cdp_resume_cb)
+				wusb3801_cdp_resume_cb();
+			pr_err("wlc timer_count more than 10,timer_count:%d\n",
+			       timer_count);
+			timer_count = 0;
+			cdp_unattach = false;
+			break;
+		} else if (timer_count < 10 && cdp_unattach) {
+			pr_err("wlc 5S count down!\n");
+			msleep(5000);
+			bq2589x_get_usb_type(bq, &bq->psy_usb_type);
+			power_supply_changed(bq->psy);
+			cdp_detect = false;
+			if (wusb3801_cdp_resume_cb)
+				wusb3801_cdp_resume_cb();
+			pr_err("wlc 5S finish! timer_count less than 10,timer_count:%d\n",
+			       timer_count);
+			timer_count = 0;
+			cdp_unattach = false;
+			break;
+		}
+
+		msleep(1000);
+		timer_count++;
+	}
+}
+
 static void bq2589x_read_byte_work(struct work_struct *work)
 {
 	int ret;
@@ -1228,6 +1280,15 @@ static void bq2589x_read_byte_work(struct work_struct *work)
 
 	bq2589x_dump_regs(bq);
 	ret = bq2589x_get_usb_type(bq, &bq->psy_usb_type);
+	if (!prev_pg && bq->power_good &&
+	    bq->psy_desc.type == POWER_SUPPLY_TYPE_USB_CDP &&
+	    bq->part_no == pn_data[PN_SYV6970QCC]) {
+		cdp_detect = true;
+		cdp_unattach = false;
+		schedule_delayed_work(&bq->cdp_work, 0);
+	} else if (prev_pg && !bq->power_good && cdp_detect) {
+		cdp_unattach = true;
+	}
 	power_supply_changed(bq->psy);
 	pr_info("%s, power_good(%d), prev_pg(%d), vbus(%d), type(%d)\n",
 		__func__, bq->power_good, prev_pg, vbus, bq->psy_usb_type);
@@ -2351,6 +2412,7 @@ static int bq2589x_charger_probe(struct i2c_client *client)
 	}
 
 	INIT_DELAYED_WORK(&bq->read_byte_work, bq2589x_read_byte_work);
+	INIT_DELAYED_WORK(&bq->cdp_work, bq2589x_cdp_work);
 	INIT_DELAYED_WORK(&plug_work, charge_plug_work);
 
 	bq->chg_dev = charger_device_register(bq->chg_dev_name,
@@ -2413,6 +2475,8 @@ static void bq2589x_charger_remove(struct i2c_client *client)
 	if (bq->irq > 0)
 		devm_free_irq(bq->dev, bq->irq, bq);
 
+	cdp_unattach = true;
+	cancel_delayed_work_sync(&bq->cdp_work);
 	cancel_delayed_work_sync(&bq->read_byte_work);
 	cancel_delayed_work_sync(&plug_work);
 	bq_ex = NULL;
