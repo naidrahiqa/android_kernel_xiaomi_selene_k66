@@ -122,3 +122,9 @@ config TCPC_FUSB303
 	depends on TCPC_CLASS && I2C
 	help
 	  Say Y or M here to enable the FUSB303 Type-C port controller driver.
+
+config TCPC_WUSB3801
+	tristate "Willsemi WUSB3801 Type-C Port Controller Driver"
+	depends on TCPC_CLASS && I2C
+	help
+	  Say Y or M here to enable the WUSB3801 Type-C port controller driver.
