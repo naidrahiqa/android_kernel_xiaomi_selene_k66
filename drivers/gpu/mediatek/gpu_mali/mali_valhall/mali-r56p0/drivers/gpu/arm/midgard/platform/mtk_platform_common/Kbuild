@@ -2,15 +2,15 @@ include $(src)/Kbuild-mtk-custom-env
 
 curr := platform/mtk_platform_common
 
-obj-y += $(curr)/mtk_platform_common.o
-obj-y += $(curr)/mtk_gpu_dvfs.o
-obj-y += $(curr)/mtk_mfg_counter.o
-obj-y += $(curr)/mtk_gpu_power_sspm_ipi.o
 
 mali_kbase-y += $(curr)/mtk_platform_common.o
 mali_kbase-y += $(curr)/mtk_gpu_dvfs.o
+# The MFG counters feed the common GPU DVFS; devfreq does without them, and
+# they rely on the vinstr interface that this DDK no longer has.
+ifneq ($(CONFIG_MALI_DEVFREQ),y)
 mali_kbase-y += $(curr)/mtk_mfg_counter.o
+endif
 mali_kbase-y += $(curr)/mtk_gpu_power_sspm_ipi.o
 
 ccflags-y += -I$(srctree)/drivers/devfreq/
-ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/include/swpm_v1/
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/base/power/include/swpm_v1/

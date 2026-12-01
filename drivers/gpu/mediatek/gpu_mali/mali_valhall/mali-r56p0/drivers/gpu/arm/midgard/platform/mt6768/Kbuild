@@ -27,12 +27,12 @@ mali_kbase-y += \
 #	mali_kbase_platform_fake.o
 
 ccflags-y += \
-	-I$(srctree)/drivers/misc/mediatek/base/power/include \
-	-I$(srctree)/drivers/misc/mediatek/base/power/$(MTK_PLATFORM) \
-	-I$(srctree)/drivers/gpu/mediatek \
+	-I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/base/power/include \
+	-I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/base/power/$(MTK_PLATFORM) \
+	-I$(DEVICE_MODULES_PATH)/drivers/gpu/mediatek \
 
 ifeq ($(CONFIG_MTK_TINYSYS_SSPM_SUPPORT), y)
-ccflags-y += -I$(srctree)/drivers/misc/mediatek/sspm/v1/
+ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/sspm/v1/
 endif
 
 # /*set interval to 9600-10000us *

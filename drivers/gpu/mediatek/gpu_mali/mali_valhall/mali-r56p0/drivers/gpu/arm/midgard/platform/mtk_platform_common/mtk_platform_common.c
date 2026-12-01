@@ -102,7 +102,7 @@ static int mtk_common_gpu_utilization_show(struct seq_file *m, void *v)
 
 	return 0;
 }
-DEFINE_SHOW_ATTRIBUTE(mtk_common_gpu_utilization);
+DEFINE_PROC_SHOW_ATTRIBUTE(mtk_common_gpu_utilization);
 
 void mtk_common_procfs_init(void)
 {
@@ -111,7 +111,7 @@ void mtk_common_procfs_init(void)
   		pr_info("cannot create /proc/%s\n", "mtk_mali");
   		return;
   	}
-	proc_create("utilization", 0444, mtk_mali_root, &mtk_common_gpu_utilization_fops);
+	proc_create("utilization", 0444, mtk_mali_root, &mtk_common_gpu_utilization_proc_ops);
 }
 
 void mtk_common_procfs_exit(void)
@@ -150,7 +150,9 @@ int mtk_common_device_init(struct kbase_device *kbdev)
 	ged_dvfs_gpu_freq_commit_fp = mtk_common_ged_dvfs_commit;
 #endif
 
+#if !IS_ENABLED(CONFIG_MALI_DEVFREQ)
 	mtk_mfg_counter_init();
+#endif
 
 	return 0;
 }
@@ -177,7 +179,9 @@ void mtk_common_device_term(struct kbase_device *kbdev)
 	ged_dvfs_gpu_freq_commit_fp = NULL;
 #endif
 
+#if !IS_ENABLED(CONFIG_MALI_DEVFREQ)
 	mtk_mfg_counter_destroy();
+#endif
 }
 
 #ifdef SHADER_PWR_CTL_WA
