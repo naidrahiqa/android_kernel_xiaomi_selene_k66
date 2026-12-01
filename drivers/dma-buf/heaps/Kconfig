@@ -41,3 +41,12 @@ config DMABUF_LEGACY_TEST
 	  This config is for legacy chip to skip new chip only case.
 	  If you are sure the chip not support the dmabuf secure test, say Y to
 	  skip the case. If in doubt, say N.
+
+config DEVICE_MODULES_ION_COMPAT
+	tristate "Legacy MediaTek ION interface on DMA-BUF heaps"
+	depends on DMABUF_HEAPS
+	help
+	  Provide /dev/ion with the handle based ION ABI of the MediaTek 4.19
+	  kernels, including its custom commands, for vendor user space that
+	  was built for such a kernel. Every buffer is allocated from the
+	  matching DMA-BUF heap.
