@@ -1611,6 +1611,107 @@ static irqreturn_t mtk_dvfsrc_irq_handler_thread(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+/*
+ * Legacy SPM VCORE DVFS bring-up.
+ *
+ * Some MT6768 devices ship an ATF that predates MTK_SIP_VCOREFS_CONTROL.
+ * There the kernel has to program the DVFSRC itself and switch the SPM
+ * firmware into DVFS mode through the legacy SPM VCOREFS SiP call, which
+ * the 4.19 helio-dvfsrc driver did. Without it DVFSRC stays disabled and
+ * DRAM is left at the boot-time OPP whatever the bandwidth demand.
+ */
+#define MTK_SIP_SPM_FIRMWARE_STATUS	0xC2000221
+#define MTK_SIP_SPM_VCOREFS_ARGS	0xC2000226
+#define MTK_SIP_SPM_ARGS		0xC200022A
+#define SPM_ARGS_SPMFW_IDX		0
+#define VCOREFS_SMC_CMD_0		0
+#define VCOREFS_SMC_CMD_1		1
+#define SPM_FLAG_RUN_COMMON_SCENARIO	BIT(10)
+#define SPMFW_LP3_1CH_1866		3
+
+struct dvfsrc_legacy_reg {
+	u32 offset;
+	u32 val;
+};
+
+static const struct dvfsrc_legacy_reg mt6768_legacy_init_lp4x[] = {
+	{ 0x00c, 0x00240009 },	/* EMI_REQUEST */
+	{ 0x014, 0x09000000 },	/* EMI_REQUEST3 */
+	{ 0x018, 0x003E362C },	/* EMI_HRT */
+	{ 0x024, 0x00000033 },	/* EMI_QOS0 */
+	{ 0x028, 0x0000004C },	/* EMI_QOS1 */
+	{ 0x030, 0x0000003F },	/* EMI_MD2SPM0 */
+	{ 0x034, 0x00000000 },	/* EMI_MD2SPM1 */
+	{ 0x038, 0x000080C0 },	/* EMI_MD2SPM2 */
+	{ 0x03c, 0x00000007 },	/* EMI_MD2SPM0_T */
+	{ 0x040, 0x00000038 },	/* EMI_MD2SPM1_T */
+	{ 0x044, 0x000080C0 },	/* EMI_MD2SPM2_T */
+	{ 0x050, 0x00000036 },	/* VCORE_HRT */
+	{ 0x084, 0x20000000 },	/* MD_SW_CONTROL */
+	{ 0x0d8, 0x00000014 },	/* TIMEOUT_NEXTREQ */
+	{ 0x09c, 0x00000003 },	/* INT_EN */
+	{ 0x0e0, 0x00010000 },	/* LEVEL_LABEL_0_1 */
+	{ 0x0e4, 0x00020101 },	/* LEVEL_LABEL_2_3 */
+	{ 0x0e8, 0x01020012 },	/* LEVEL_LABEL_4_5 */
+	{ 0x0ec, 0x02120112 },	/* LEVEL_LABEL_6_7 */
+	{ 0x0f0, 0x00230013 },	/* LEVEL_LABEL_8_9 */
+	{ 0x0f4, 0x01230113 },	/* LEVEL_LABEL_10_11 */
+	{ 0x0f8, 0x02230213 },	/* LEVEL_LABEL_12_13 */
+	{ 0x0fc, 0x03230323 },	/* LEVEL_LABEL_14_15 */
+	{ 0x300, 0x40000000 },	/* FORCE */
+	{ 0x604, 0x0000000C },	/* RSRV_1 */
+	{ 0x180, 0x0000407F },	/* QOS_EN */
+	{ 0x000, 0x0000407B },	/* BASIC_CONTROL */
+	{ 0x000, 0x0000017B },	/* BASIC_CONTROL */
+	{ 0x300, 0x00000000 },	/* FORCE */
+};
+
+static int dvfsrc_legacy_spm_init(struct mtk_dvfsrc *dvfsrc,
+				  struct device_node *np)
+{
+	const struct dvfsrc_legacy_reg *cfg = mt6768_legacy_init_lp4x;
+	struct arm_smccc_res ares;
+	u32 spmfw_idx;
+	int i;
+
+	if (of_property_read_u32(np, "mediatek,legacy-spmfw-idx", &spmfw_idx))
+		return -ENODEV;
+
+	if (spmfw_idx >= dvfsrc->dvd->num_opp_desc ||
+	    !dvfsrc->dvd->opps_desc[spmfw_idx].num_opp) {
+		dev_info(dvfsrc->dev, "legacy: no OPP table for spmfw %u\n",
+			 spmfw_idx);
+		return -EINVAL;
+	}
+
+	/* The LP3 settings are not ported; refuse rather than guess. */
+	if (spmfw_idx == SPMFW_LP3_1CH_1866)
+		return -EINVAL;
+
+	/* -1: unknown call or not init, 0: not loaded, 1: loaded, 2: kicked */
+	arm_smccc_smc(MTK_SIP_SPM_FIRMWARE_STATUS, 0, 0, 0, 0, 0, 0, 0, &ares);
+	if ((long)ares.a0 <= 0) {
+		dev_info(dvfsrc->dev, "legacy: SPM firmware not loaded (%ld)\n",
+			 (long)ares.a0);
+		return -ENODEV;
+	}
+
+	arm_smccc_smc(MTK_SIP_SPM_ARGS, SPM_ARGS_SPMFW_IDX, spmfw_idx,
+		      0, 0, 0, 0, 0, &ares);
+	arm_smccc_smc(MTK_SIP_SPM_VCOREFS_ARGS, VCOREFS_SMC_CMD_0,
+		      0, 0, 0, 0, 0, 0, &ares);
+	arm_smccc_smc(MTK_SIP_SPM_VCOREFS_ARGS, VCOREFS_SMC_CMD_1,
+		      SPM_FLAG_RUN_COMMON_SCENARIO, 0, 0, 0, 0, 0, &ares);
+
+	for (i = 0; i < ARRAY_SIZE(mt6768_legacy_init_lp4x); i++)
+		writel(cfg[i].val, dvfsrc->regs + cfg[i].offset);
+
+	dvfsrc->dram_type = spmfw_idx;
+	dev_info(dvfsrc->dev, "legacy SPM DVFS enabled, spmfw %u, level 0x%x\n",
+		 spmfw_idx, readl(dvfsrc->regs + 0xdc));
+	return 0;
+}
+
 static int mtk_dvfsrc_probe(struct platform_device *pdev)
 {
 	struct arm_smccc_res ares;
@@ -1659,6 +1760,8 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 			      dvfsrc_flag, dvfsrc_vmode, 0, 0, 0, 0, &ares);
 		if (!ares.a0) {
 			dvfsrc->dram_type = ares.a1;
+			dvfsrc->dvfsrc_enable = true;
+		} else if (!dvfsrc_legacy_spm_init(dvfsrc, np)) {
 			dvfsrc->dvfsrc_enable = true;
 		} else
 			dev_info(dvfsrc->dev, "dvfs mode is disabled\n");
