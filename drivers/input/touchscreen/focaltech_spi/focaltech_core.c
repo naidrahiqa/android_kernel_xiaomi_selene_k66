@@ -1997,10 +1997,19 @@ static const struct dev_pm_ops fts_dev_pm_ops = {
 /*****************************************************************************
 * TP Driver
 *****************************************************************************/
+extern int is_nvt;
+/* Set by fts_ts_init() when the panel comes with a FocalTech controller */
+static bool fts_panel;
+
 static int fts_ts_probe(struct spi_device *spi)
 {
 	int ret = 0;
 	struct fts_ts_data *ts_data = NULL;
+
+	if (is_nvt || !fts_panel) {
+		FTS_INFO("not a FocalTech panel\n");
+		return -ENODEV;
+	}
 
 	FTS_INFO("Touch Screen(SPI BUS) driver prboe...");
 	spi->mode = SPI_MODE_0;
@@ -2151,10 +2160,12 @@ static int __init fts_ts_init(void)
 	int ret = 0;
 
 	FTS_FUNC_ENTER();
-	if (!fts_detect_lcm_from_chosen()) {
-		FTS_INFO("Non-FocalTech panel detected, skipping FocalTech SPI");
-		return 0;
-	}
+	/*
+	 * Register the driver anyway: failing module init when the panel is
+	 * another one is fatal for first stage init. fts_ts_probe() turns the
+	 * device down instead.
+	 */
+	fts_panel = fts_detect_lcm_from_chosen();
 	ret = spi_register_driver(&fts_ts_driver);
 	if (ret != 0)
 		FTS_ERROR("Focaltech touch screen driver init failed!");

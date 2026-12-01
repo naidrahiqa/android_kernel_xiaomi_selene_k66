@@ -1766,6 +1766,15 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 #endif
 	NVT_LOG("start\n");
 
+	/*
+	 * The node is in every selene DT, but the 36_03_0c panel comes with a
+	 * FocalTech touch controller.
+	 */
+	if (is_ft_lcm == 6) {
+		NVT_LOG("FocalTech panel detected, not a NT36xxx\n");
+		return -ENODEV;
+	}
+
 	ts = kzalloc(sizeof(struct nvt_ts_data), GFP_KERNEL);
 	if (ts == NULL) {
 		NVT_ERR("failed to allocated memory for nvt ts data\n");
@@ -2689,13 +2698,8 @@ static int32_t __init nvt_driver_init(void)
 	NVT_LOG("start\n");
 	nvt_detect_lcm_from_chosen();
 
-	if (is_ft_lcm == 6) {
-		NVT_LOG("FocalTech panel detected (is_ft_lcm=%d), skipping NT36xxx SPI\n",
-			is_ft_lcm);
-		return 0;
-	}
-
-	if (is_ft_lcm != 4 && is_ft_lcm != 5)
+	/* nvt_ts_probe() turns the FocalTech panel (6) down */
+	if (is_ft_lcm != 4 && is_ft_lcm != 5 && is_ft_lcm != 6)
 		is_ft_lcm = 4;
 
 	ret = spi_register_driver(&nvt_spi_driver);
