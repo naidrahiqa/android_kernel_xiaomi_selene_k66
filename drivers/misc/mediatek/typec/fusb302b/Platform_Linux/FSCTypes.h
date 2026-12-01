@@ -31,14 +31,15 @@
 #include <linux/types.h>
 #include <linux/printk.h>
 
-#if !defined(BOOL) && !defined(FALSE) && !defined(TRUE)
-enum _BOOL { FALSE = 0, TRUE };
-#endif // !BOOL && !FALSE && !TRUE
-
-#ifndef _FSC_BOOL_DEFINED
-#define _FSC_BOOL_DEFINED
-typedef unsigned int FSC_BOOL;
-#endif
+/*
+ * <acpi/actypes.h> defines TRUE and FALSE as macros and gets pulled in
+ * through <linux/i2c.h>, but only in some of the compilation units.
+ * Drop those macros so that FSC_BOOL is always the same enum type,
+ * otherwise prototypes and callback types differ between objects.
+ */
+#undef TRUE
+#undef FALSE
+typedef enum _BOOL { FALSE = 0, TRUE } FSC_BOOL;    /* Undefined size */
 
 #ifndef FSC_S8
 typedef __s8                FSC_S8;                                            // 8-bit signed
