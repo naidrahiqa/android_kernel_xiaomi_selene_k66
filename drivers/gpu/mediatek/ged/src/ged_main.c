@@ -212,23 +212,46 @@ static long ged_dispatch(struct file *pFile,
 		psBridgePackageKM->i32OutBufferSize > 0) {
 		int32_t inputBufferSize =
 				psBridgePackageKM->i32InBufferSize;
+		int32_t allocBufferSize = inputBufferSize;
 
 		if (GED_BRIDGE_COMMAND_GE_ALLOC ==
 				GED_GET_BRIDGE_ID(
 				psBridgePackageKM->ui32FunctionID)) {
-			inputBufferSize = sizeof(int) +
-			sizeof(uint32_t) * GE_ALLOC_STRUCT_NUM;
-			// hardcode region_num = GE_ALLOC_STRUCT_NUM,
-			// need check input buffer size
+			int region_num;
+
+			/*
+			 * User space built for older kernels has fewer
+			 * regions (18 on 4.19), so take its count. The
+			 * buffer is always sized and zeroed for the maximum,
+			 * so a count changed under the copy cannot make
+			 * ged_ge_alloc() read past it.
+			 */
 			if (psBridgePackageKM->i32InBufferSize <
-				inputBufferSize) {
-				GED_LOGE("Failed to region_num, it must be %d\n",
-					GE_ALLOC_STRUCT_NUM);
+				(int32_t)sizeof(int) ||
+				ged_copy_from_user(&region_num,
+				psBridgePackageKM->pvParamIn,
+				sizeof(int)) != 0)
+				goto dispatch_exit;
+			if (region_num < 1 ||
+				region_num > GE_ALLOC_STRUCT_NUM) {
+				GED_LOGE("Bad region_num %d, at most %d\n",
+					region_num, GE_ALLOC_STRUCT_NUM);
 				goto dispatch_exit;
 			}
+			inputBufferSize = sizeof(int) +
+				sizeof(uint32_t) * region_num;
+			if (psBridgePackageKM->i32InBufferSize <
+				inputBufferSize) {
+				GED_LOGE("Failed to region_num, %d needs %d bytes\n",
+					region_num, inputBufferSize);
+				goto dispatch_exit;
+			}
+			allocBufferSize = sizeof(int) +
+				sizeof(uint32_t) * GE_ALLOC_STRUCT_NUM;
 		}
 
-		pvIn = kmalloc(inputBufferSize, GFP_KERNEL);
+		pvIn = kzalloc(max(inputBufferSize, allocBufferSize),
+			GFP_KERNEL);
 		if (pvIn == NULL)
 			goto dispatch_exit;
 
