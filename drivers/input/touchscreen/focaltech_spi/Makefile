@@ -8,8 +8,8 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2/
 endif
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/input/touchscreen/focaltech_spi/
 
-obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_SPI) += focaltech_spi.o
-focaltech_spi-y := \
+obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_SPI) += focaltech_ft8720.o
+focaltech_ft8720-y := \
 	focaltech_core.o \
 	focaltech_ex_fun.o \
 	focaltech_ex_mode.o \
