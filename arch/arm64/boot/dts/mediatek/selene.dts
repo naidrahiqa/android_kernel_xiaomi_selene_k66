@@ -884,6 +884,22 @@
 	};
 };
 
+&dvfsrc {
+	/*
+	 * The ATF has no VCOREFS_CONTROL call: bring DVFSRC up through the
+	 * legacy SPM interface with the LPDDR4X-3600 SPM firmware (index 1).
+	 */
+	mediatek,legacy-spmfw-idx = <1>;
+};
+
+&dispsys_config {
+	/*
+	 * Drive the panel from OVL0 alone: the default OVL0_2L -> RSZ0 ->
+	 * OVL0 path stalls after the first display power cycle.
+	 */
+	mediatek,single-ovl-path;
+};
+
 /* Xiaomi touch class, used by the touchfeature HAL (from the 4.19 base dts) */
 &{/} {
 	xiaomi_touch {
