@@ -141,6 +141,14 @@ aliases {
 		dispsys_config: dispsys_config@14000000 {
 			compatible = "mediatek,mt6768-mmsys";
 			reg = <0 0x14000000 0 0x1000>;
+			/*
+			 * Drive the panel from OVL0 alone: the default
+			 * OVL0_2L -> RSZ0 -> OVL0 path stalls after the first
+			 * display power cycle, leaving RDMA0 underflowing and
+			 * the panel blank or striped.  Stock dtbo_a has no such
+			 * property, so it lives in the base DTB that LK reads.
+			 */
+			mediatek,single-ovl-path;
 			mediatek,larb = <&smi_larb0>;
 			mediatek,smi-id = <0>;
 			dma-ranges = <0x0 0x0 0x0 0x0 0x4 0x0>;
