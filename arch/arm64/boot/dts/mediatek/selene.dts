@@ -324,7 +324,11 @@
 		status = "okay";
 	};
 
-	aw87559_pa_5b@5b {
+	/*
+	 * Spelled as in the stock 4.19 dtbo, which LK applies on top of this
+	 * overlay: any other spelling gives a second client at 0x5b.
+	 */
+	aw87559_pa_5B@5B {
 		compatible = "awinic,aw87559_pa_5B";
 		reg = <0x5b>;
 		reset-gpio = <&pio 22 0>;
@@ -457,6 +461,7 @@
 		en_wdt;
 	};
 
+	/* Spelled as in the stock 4.19 dtbo, see aw87559_pa_5B@5B */
 	bq2589x_chg: bq2589x-charger@6A {
 		status = "okay";
 		compatible = "ti,bq25890";

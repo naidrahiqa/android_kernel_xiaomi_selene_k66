@@ -77,7 +77,8 @@
 		status = "okay";
 	};
 
-	camera_main_af_mtk: camera_main_af@c {
+	/* Spelled as in the stock 4.19 dtbo, which LK applies on top */
+	camera_main_af_mtk: camera_main_af@0c {
 		compatible = "mediatek,camera_main_af";
 		reg = <0x0c>;
 		status = "okay";
