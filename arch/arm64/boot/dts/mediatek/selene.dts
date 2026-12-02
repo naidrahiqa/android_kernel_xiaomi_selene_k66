@@ -900,6 +900,17 @@
 		touch,name = "xiaomi-touch";
 		status = "okay";
 	};
+
+	/*
+	 * Board NTC next to the charger (the t5 zone): AP auxadc channel 4.
+	 * The 4.19 mtk_ts_blk_ntc driver finds it by this exact node name.
+	 */
+	blk_thermal: blk_thermal {
+		compatible = "mediatek,blk_thermal_ntc";
+		io-channels = <&auxadc 4>;
+		io-channel-names = "blk_thermal-channel";
+		status = "okay";
+	};
 };
 #include "mediatek/selene/cust.dtsi"
 #include "mediatek/cust_mt6768_selene_camera.dtsi"
