@@ -884,6 +884,11 @@
 	};
 };
 
+&mt6358rtc {
+	/* PSCI SYSTEM_OFF of this ATF resets the SoC: power off through the PMIC */
+	mediatek,pmic-poweroff;
+};
+
 &dvfsrc {
 	/*
 	 * The ATF has no VCOREFS_CONTROL call: bring DVFSRC up through the
