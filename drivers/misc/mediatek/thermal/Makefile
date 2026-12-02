@@ -76,6 +76,10 @@ thermal_monitor-y += common/thermal_zones/mtk_tsAll.o
 
 thermal_monitor-y += common/thermal_zones/mtk_ts_pmic.o
 
+ifneq ($(CONFIG_MTK_THERMAL_BLK_NTC),)
+thermal_monitor-y += common/thermal_zones/mtk_ts_blk_ntc.o
+endif
+
 #thermal cooler
 
 thermal_monitor-y += common/coolers/mtk_cooler_atm.o

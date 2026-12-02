@@ -40,4 +40,10 @@
 extern int IMM_GetOneChannelValue(int dwChannel, int data[4], int *rawdata);
 extern int IMM_IsAdcInitReady(void);
 
+/* Xiaomi mt6768 board NTC (blk_thermal), from the 4.19 mt6768 tmp_bts.h */
+#define BTS_BLKNTC_RAP_PULL_UP_R		390000	/* 390K pull up */
+#define BTS_BLKNTC_TAP_OVER_CRITICAL_LOW	4397119	/* 100K NTC, -40 deg */
+#define BTS_BLKNTC_RAP_PULL_UP_VOLTAGE		1800	/* 1.8V pull up */
+#define BTS_BLKNTC_RAP_NTC_TABLE		7	/* NCP15WF104F03RC (100K) */
+
 #endif	/* __TMP_BTS_H__ */

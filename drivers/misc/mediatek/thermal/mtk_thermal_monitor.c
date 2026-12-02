@@ -2082,6 +2082,9 @@ static int __init thermal_monitor_init(void)
 		mtkts_dctm_init();
 		wmt_tm_init();
 		tsallts_init();
+#if IS_ENABLED(CONFIG_MTK_THERMAL_BLK_NTC)
+		mtkts_blkntc_init();
+#endif
 		mtk_xiaomi_thermal_init();
 		return 0;
 }
@@ -2118,6 +2121,9 @@ static void __exit thermal_monitor_exit(void)
 	mtkts_dctm_exit();
 	wmt_tm_deinit();
 	tsallts_exit();
+#if IS_ENABLED(CONFIG_MTK_THERMAL_BLK_NTC)
+	mtkts_blkntc_exit();
+#endif
 	mtk_xiaomi_thermal_exit();
 }
 

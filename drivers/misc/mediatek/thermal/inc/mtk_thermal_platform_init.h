@@ -40,6 +40,10 @@ extern void mtk_mdm_txpwr_exit(void);
 extern int mtk_mdm_txpwr_init(void);
 extern void mtktscharger_exit(void);
 extern int mtktscharger_init(void);
+#if IS_ENABLED(CONFIG_MTK_THERMAL_BLK_NTC)
+extern int mtkts_blkntc_init(void);
+extern void mtkts_blkntc_exit(void);
+#endif
 extern void wmt_tm_deinit(void);
 extern int wmt_tm_init(void);
 extern void tsallts_exit(void);

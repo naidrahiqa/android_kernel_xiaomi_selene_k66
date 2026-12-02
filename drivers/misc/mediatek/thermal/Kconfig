@@ -6,6 +6,14 @@ config MTK_LEGACY_THERMAL
 	  add a new switch MTK_LEGACY_THERMAL to replace
 	  CONFIG_THERMAL for MTK legacy thermal code.
 
+config MTK_THERMAL_BLK_NTC
+	bool "Board NTC (blk_thermal) thermal zone"
+	depends on MTK_LEGACY_THERMAL
+	help
+	  Legacy thermal zone "backlight_therm" that reads the board NTC
+	  through the auxadc channel of the /blk_thermal node. Used by
+	  Xiaomi mt6768 boards (selene) as the t5 sensor.
+
 config MTK_THERMAL_PA_VIA_ATCMD
 	tristate "Thermal switch for query modem RF temp"
 	help
