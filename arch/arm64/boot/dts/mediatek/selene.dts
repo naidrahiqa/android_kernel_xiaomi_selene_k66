@@ -911,6 +911,10 @@
 		io-channel-names = "blk_thermal-channel";
 		status = "okay";
 	};
+
+	mt_soc_playback_offload {
+		compatible = "mediatek,mt_soc_offload_common";
+	};
 };
 #include "mediatek/selene/cust.dtsi"
 #include "mediatek/cust_mt6768_selene_camera.dtsi"
