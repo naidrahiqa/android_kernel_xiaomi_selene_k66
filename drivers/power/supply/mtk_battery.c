@@ -28,8 +28,16 @@
 #include <linux/wait.h>		/* For wait queue*/
 #include <net/sock.h>		/* netlink */
 #include <linux/suspend.h>
+#include <linux/iio/consumer.h>
 #include "mtk_battery.h"
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+#include "mtk_selene_battery_table.h"
+#if IS_ENABLED(CONFIG_HQ_SYSFS_SUPPORT)
+#include "../oem/hqsysfs/hqsys_pcba.h"
+#endif
+#else
 #include "mtk_battery_table.h"
+#endif
 #if IS_ENABLED(CONFIG_MTK_AEE_FEATURE)
 #include <mt-plat/aee.h>
 #endif
@@ -150,8 +158,59 @@ bool is_algo_active(struct mtk_battery *gm)
 	return gm->algo.active;
 }
 
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+static int selene_hq_config(void)
+{
+#if IS_ENABLED(CONFIG_HQ_SYSFS_SUPPORT)
+	int cfg = get_huaqin_pcba_config();
+
+	if (cfg <= 0)
+		return 0;
+	return ((cfg - 1) % 13) + 1;
+#else
+	return 0;
+#endif
+}
+#endif
+
 int fgauge_get_profile_id(struct mtk_battery *gm)
 {
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+	int ret, val = 0, id_volt = 0;
+	int hq_cfg;
+
+	if (IS_ERR_OR_NULL(gm->chan_bat_id)) {
+		bm_err(gm, "[%s] chan_bat_id not ready, using battery_id=%d\n",
+		       __func__, gm->battery_id);
+		return gm->battery_id;
+	}
+
+	ret = iio_read_channel_processed(gm->chan_bat_id, &val);
+	if (ret < 0) {
+		bm_err(gm, "[%s] read bat_id auxadc fail(%d), using battery_id=%d\n",
+		       __func__, ret, gm->battery_id);
+		return gm->battery_id;
+	}
+
+	id_volt = val * 1000;
+	hq_cfg = selene_hq_config();
+
+	/* K19A HQ-123457 charger profile selection */
+	if (id_volt >= SWD_MIN_VOLTAGE && id_volt <= SWD_MAX_VOLTAGE) {
+		gm->battery_id = (hq_cfg == 1 || hq_cfg == 2) ? 2 : 0;
+	} else if (id_volt >= COSMX_MIN_VOLTAGE && id_volt <= COSMX_MAX_VOLTAGE) {
+		gm->battery_id = (hq_cfg == 11) ? 4 : 1;
+	} else if (id_volt >= SWD_SEC_MIN_VOLTAGE && id_volt <= SWD_SEC_MAX_VOLTAGE) {
+		gm->battery_id = (hq_cfg == 11) ? 4 : 3;
+	} else if (id_volt >= SECRET_MIN_VOLTAGE && id_volt <= SECRET_MAX_VOLTAGE) {
+		gm->battery_id = 4;
+	} else {
+		gm->battery_id = 0;
+	}
+
+	bm_err(gm, "[%s] id_volt=%d uV, hq_cfg=%d, battery_id=%d\n",
+	       __func__, id_volt, hq_cfg, gm->battery_id);
+#endif
 	return gm->battery_id;
 }
 
@@ -3309,6 +3368,10 @@ int battery_init(struct platform_device *pdev)
 	fg_check_lk_swocv(&pdev->dev, gm);
 	fg_prop_control_init(gm);
 	fg_check_bat_type(pdev, gm);
+	gm->chan_bat_id = devm_iio_channel_get(&pdev->dev, "bat_id");
+	if (IS_ERR(gm->chan_bat_id))
+		bm_err(gm, "[%s] bat_id auxadc get fail(%ld)\n",
+		       __func__, PTR_ERR(gm->chan_bat_id));
 	fg_custom_init_from_header(gm);
 	fg_custom_init_from_dts(pdev, gm);
 	mtk_irq_thread_init(gm);

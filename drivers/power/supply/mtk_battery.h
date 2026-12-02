@@ -1266,6 +1266,7 @@ struct mtk_battery {
 
 	/*custom related*/
 	int battery_id;
+	struct iio_channel *chan_bat_id;
 	struct fuel_gauge_custom_data fg_cust_data;
 	struct fuel_gauge_table_custom_data fg_table_cust_data;
 	struct fgd_cmd_param_t_custom fg_data;
@@ -1772,5 +1773,45 @@ extern void mtk_irq_thread_init(struct mtk_battery *gm);
 #define BATTERY_ID_CHANNEL_NUM	1
 #define BATTERY_PROFILE_ID		0
 #define TOTAL_BATTERY_NUMBER	4
+
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+#undef DIFFERENCE_FULLOCV_ITH
+#undef EMBEDDED_SEL
+#undef FG_METER_RESISTANCE
+#undef CAR_TUNE_VALUE
+#undef SHUTDOWN_GAUGE0_VOLTAGE
+#undef PSEUDO100_EN_DIS
+#undef CHARGE_TRACKING_TIME
+#undef VBAT2_DET_VOLTAGE2
+
+#define DIFFERENCE_FULLOCV_ITH			250	/* mA */
+#define EMBEDDED_SEL					1
+#define FG_METER_RESISTANCE				75
+#define CAR_TUNE_VALUE					99 /*1.00 */
+#define SHUTDOWN_GAUGE0_VOLTAGE			33500 
+#define PSEUDO100_EN_DIS				1
+#define CHARGE_TRACKING_TIME			30
+#define VBAT2_DET_VOLTAGE2				33000
+
+/* multiple battery profile compile options */
+#define MTK_GET_BATTERY_ID_BY_AUXADC
+
+//AUXADC PROPS
+#define SWD_MIN_VOLTAGE   686945
+#define SWD_MAX_VOLTAGE   759255
+
+#define SECRET_MAX_VOLTAGE		1869000
+#define SECRET_MIN_VOLTAGE		1691000
+#define SWD_SEC_MIN_VOLTAGE		1295800
+#define SWD_SEC_MAX_VOLTAGE		1432200
+
+#define COSMX_MIN_VOLTAGE      848730
+#define COSMX_MAX_VOLTAGE      938070
+
+#undef BATTERY_ID_CHANNEL_NUM
+#undef TOTAL_BATTERY_NUMBER
+#define BATTERY_ID_CHANNEL_NUM	2
+#define TOTAL_BATTERY_NUMBER	5
+#endif /* CONFIG_MATCH_XIAOMI_SELENE */
 
 #endif /* __MTK_BATTERY_INTF_H__ */
