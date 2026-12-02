@@ -237,6 +237,7 @@
 };
 
 &goodix_fp {
+	/* the FPC1022 driver binds to the first one, as on 4.19 */
 	compatible = "mediatek,fpc1022_irq", "mediatek,goodix-fp";
 	fpc,gpio_irq = <&pio 8 0>;
 	pinctrl-names = "default", "reset_high", "reset_low", "spi_mode";
