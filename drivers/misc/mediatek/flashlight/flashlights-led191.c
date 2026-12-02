@@ -57,7 +57,12 @@ enum {
 #define LED191_STATE_HWEN_LOW   "hwen_low"
 #define LED191_STATE_HWSEL_HIGH "hwsel_high"
 #define LED191_STATE_HWSEL_LOW  "hwsel_low"
-
+/*
+ * selene's stock 4.19 dtbo, which LK applies over the kernel dtb, renames
+ * the states: channel 0 (GPIO152) is the enable pin.
+ */
+#define LED191_STATE_CH0_HIGH "hw_ch0_high"
+#define LED191_STATE_CH0_LOW  "hw_ch0_low"
 static struct pinctrl *led191_pinctrl;
 static struct pinctrl_state *led191_hwen_high;
 static struct pinctrl_state *led191_hwen_low;
@@ -89,8 +94,14 @@ static int led191_pinctrl_init(struct platform_device *pdev)
 
 	led191_hwen_high = pinctrl_lookup_state(led191_pinctrl,
 			LED191_STATE_HWEN_HIGH);
+	if (IS_ERR(led191_hwen_high))
+		led191_hwen_high = pinctrl_lookup_state(led191_pinctrl,
+			LED191_STATE_CH0_HIGH);
 	led191_hwen_low = pinctrl_lookup_state(led191_pinctrl,
 			LED191_STATE_HWEN_LOW);
+	if (IS_ERR(led191_hwen_low))
+		led191_hwen_low = pinctrl_lookup_state(led191_pinctrl,
+			LED191_STATE_CH0_LOW);
 	if (IS_ERR(led191_hwen_high) || IS_ERR(led191_hwen_low)) {
 		pr_info("Missing hwen flashlight pinctrl state(s)\n");
 		return -EINVAL;
