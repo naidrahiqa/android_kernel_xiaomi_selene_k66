@@ -447,6 +447,13 @@ static void mtk_atomic_wait_for_fences(struct drm_atomic_state *state)
 
 	for_each_old_plane_in_state(state, plane, plane_state, i)
 		mtk_fb_wait(plane->state->fb);
+
+	/*
+	 * mtk_fb_wait() does not wait at all, and the explicit fences
+	 * userspace hands over through IN_FENCE_FD were never waited for:
+	 * the display then scans out buffers the GPU is still rendering.
+	 */
+	drm_atomic_helper_wait_for_fences(state->dev, state, false);
 }
 
 #define UNIT 32768
