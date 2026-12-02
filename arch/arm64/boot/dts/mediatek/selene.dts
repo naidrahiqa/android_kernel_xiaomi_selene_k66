@@ -884,6 +884,16 @@
 	};
 };
 
+&mddriver {
+	/*
+	 * The modem trips a DEVAPC violation on INFRASYS_CCIF0_MD as soon as
+	 * it is released from reset, and the kernel BUG()s. Keep it off until
+	 * the modem domain permissions are sorted out; the CCCI modules still
+	 * load and provide the symbols audio needs.
+	 */
+	status = "disabled";
+};
+
 &mt6358rtc {
 	/* PSCI SYSTEM_OFF of this ATF resets the SoC: power off through the PMIC */
 	mediatek,pmic-poweroff;
