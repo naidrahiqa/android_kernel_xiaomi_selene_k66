@@ -43,15 +43,17 @@
 #include <linux/of_gpio.h>
 #include <linux/of_irq.h>
 #include <linux/pinctrl/consumer.h>
+#include <linux/pm_wakeup.h>
+#include <linux/slab.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <linux/spi/spi.h>
 #include <gf_spi_tee.h>
 
+
 #if IS_ENABLED(CONFIG_HQ_SYSFS_SUPPORT)
 #include <linux/hqsysfs.h>
 #endif
-#include <linux/regulator/consumer.h>
 
 #define FPC1022_RESET_LOW_US 5000
 #define FPC1022_RESET_HIGH1_US 100
@@ -68,9 +70,8 @@
 #define FPC1022_CHIP_MASK_SENSOR_TYPE 0xff00
 #endif
 
-#define GPIO_GET(pin) gpio_get_value(pin)	//get input pin value
-
-#define GPIOIRQ 2		//XPT
+extern void mt_spi_enable_master_clk(struct spi_device *spidev);
+extern void mt_spi_disable_master_clk(struct spi_device *spidev);
 
 /********xinan_bp for dual_TA begain *********/
 #include "teei_fp.h"
@@ -103,10 +104,13 @@ struct fpc1022_data {
 	bool wakeup_enabled;
 	struct wakeup_source *ttw_wl;
 };
+int fp_idx_ic_exist;
+
+/* goodix_fp.ko owns goodix_fp_exist and spi_fingerprint */
 bool fpc1022_fp_exist;
-EXPORT_SYMBOL_GPL(fpc1022_fp_exist);
 
 static struct fpc1022_data *fpc1022;
+
 
 static u32 spi_speed = 1 * 1000000;
 
@@ -210,17 +214,15 @@ static ssize_t clk_enable_set(struct device *dev,
 	struct fpc1022_data *fpc1022 = dev_get_drvdata(dev);
 
 	if (fpc1022->spi) {
-		/* update spi clk */
-		if (*buf == '1')
+		//update spi clk
+		if (*buf == 49)
 			mt_spi_enable_master_clk(fpc1022->spi);
-		else if (*buf == '0')
-			mt_spi_disable_master_clk(fpc1022->spi);
-		else
-			return -EINVAL;
-		return count;
-	}
 
-	return 0;
+		if (*buf == 48)
+			mt_spi_disable_master_clk(fpc1022->spi);
+		return count;
+	} else
+		return 0;
 }
 
 static DEVICE_ATTR(clk_enable, 0200, NULL, clk_enable_set);
@@ -484,7 +486,6 @@ MODULE_DEVICE_TABLE(of, fpc1022_of_match);
 static struct platform_driver fpc1022_driver = {
 	.driver = {
 		   .name = "fpc1022_irq",
-		   .owner = THIS_MODULE,
 		   .of_match_table = fpc1022_of_match,
 		   },
 	.probe = fpc1022_platform_probe,
@@ -511,8 +512,8 @@ static int spi_read_hwid(struct spi_device *spi, u8 *rx_buf)
 	tmp_buf[0] = addr;
 	xfer[0].tx_buf = tmp_buf;
 	xfer[0].len = 1;
-	xfer[0].delay.value = 5;
-	xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
+	GF_XFER_DELAY_US(&xfer[0], 5);
+
 	xfer[0].speed_hz = spi_speed;
 
 	spi_message_add_tail(&xfer[0], &msg);
@@ -520,21 +521,20 @@ static int spi_read_hwid(struct spi_device *spi, u8 *rx_buf)
 	xfer[1].tx_buf = tmp_buf + 2;
 	xfer[1].rx_buf = tmp_buf + 4;
 	xfer[1].len = 2;
-	xfer[1].delay.value = 5;
-	xfer[1].delay.unit = SPI_DELAY_UNIT_USECS;
+	GF_XFER_DELAY_US(&xfer[1], 5);
+
 	xfer[1].speed_hz = spi_speed;
 
 	spi_message_add_tail(&xfer[1], &msg);
 	error = spi_sync(spi, &msg);
-	if (error < 0)
-		dev_err(&spi->dev, "%s: spi_sync failed (%d)\n",
-			__func__, error);
 
 	memcpy(rx_buf, (tmp_buf + 4), 2);
 
 	kfree(xfer);
+	if (xfer != NULL)
+		xfer = NULL;
 
-	return error;
+	return 0;
 }
 
 static int check_hwid(struct spi_device *spi)
@@ -593,15 +593,15 @@ static int __init fpc1022_init(void)
 		fpc1022_fp_exist = true;
 		if (NULL == fpc1022) {
 			printk(KERN_INFO
-			       "fpc %s, fpc1022 is NULL (error=%d)\n",
-			       __func__, error);
+			       "fpc %s,fpc1022 is NULL\n",
+			       __func__);
 
 		} else {
 			fpc1022->spi = spi_fingerprint;
 		}
 		printk(KERN_INFO
-			       "fpc %s, before memcpy (error=%d)\n",
-			       __func__, error);
+			       "fpc %s,before memcpy\n",
+			       __func__);
 		/********xinan_bp for dual_TA begain *********/
 		memcpy(&uuid_fp, &uuid_ta_fpc, sizeof(struct TEEC_UUID));
 		printk(KERN_INFO
@@ -619,10 +619,9 @@ static void __exit fpc1022_exit(void)
 	platform_driver_unregister(&fpc1022_driver);
 }
 
-late_initcall(fpc1022_init);
+module_init(fpc1022_init);
 module_exit(fpc1022_exit);
 
-MODULE_SOFTDEP("pre: gf_spi_tee");
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("Aleksej Makarov");
 MODULE_AUTHOR("Henrik Tillman <henrik.tillman@fingerprints.com>");

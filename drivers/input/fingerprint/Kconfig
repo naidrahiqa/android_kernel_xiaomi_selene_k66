@@ -15,4 +15,12 @@ config GOODIX_FINGERPRINT
 	  It also owns the SPI device that the FPC driver reuses.
 	  Say M here to build goodix_fp.ko.
 
+config FPC_FINGERPRINT
+	tristate "FPC1022 TEE fingerprint driver"
+	depends on GOODIX_FINGERPRINT
+	help
+	  FPC 102x/104x fingerprint sensor driver. It probes the chip ID
+	  over the SPI device found by the Goodix driver.
+	  Say M here to build fpc1022_tee.ko.
+
 endmenu
