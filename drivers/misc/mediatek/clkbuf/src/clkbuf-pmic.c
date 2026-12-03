@@ -1306,7 +1306,7 @@ static struct clkbuf_dts *pmic_parse_dts_v1(struct clkbuf_dts *array,
 
 	if (!pmic_node) {
 		CLKBUF_DBG("find pmic_node failed, not support DCXO\n");
-		return NULL;
+		return array;
 	}
 	/*count xo numbers*/
 	for_each_child_of_node(pmic_node, xo_buf) {
@@ -1358,7 +1358,7 @@ static struct clkbuf_dts *pmic_parse_dts_lv1(struct clkbuf_dts *array,
 
 	if (!pmic_node) {
 		CLKBUF_DBG("find pmic_node failed, not support DCXO\n");
-		return NULL;
+		return array;
 	}
 	/*count xo numbers*/
 	for_each_child_of_node(pmic_node, xo_buf) {
@@ -1368,14 +1368,14 @@ static struct clkbuf_dts *pmic_parse_dts_lv1(struct clkbuf_dts *array,
 	pmic_dev = of_find_device_by_node(pmic_node);
 	if (!pmic_dev) {
 		CLKBUF_DBG("find pmic_dev failed, not support pmic_dev\n");
-		return NULL;
+		return array;
 	}
 
 	/* get regmap by old way, use pmic main chip */
 	chip = dev_get_drvdata(pmic_dev->dev.parent);
 	if (!chip || !chip->regmap) {
 		CLKBUF_DBG("find chip or chip->regmap failed, not support regmap\n");
-		return NULL;
+		return array;
 	}
 
 	pmic_base = chip->regmap;

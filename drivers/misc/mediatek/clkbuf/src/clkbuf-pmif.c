@@ -443,6 +443,10 @@ static struct clkbuf_dts *pmif_parse_dts_v1(struct clkbuf_dts *array,
 	}
 
 	pmif_m_base = of_iomap(pmif_node, iomap_idx++);
+	if (!pmif_m_base) {
+		CLKBUF_DBG("pmif iomap failed\n");
+		return array;
+	}
 
 	/*start parsing pmif dts*/
 

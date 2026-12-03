@@ -221,6 +221,18 @@ static struct clkbuf_dts *parse_dt(struct platform_device *pdev)
 		parse_dts_call++;
 	}
 
+	/*
+	 * A sub-parser that cannot find its device yet (pmic/pwrap not bound)
+	 * leaves its slots empty: retry later instead of running with a
+	 * half-filled array.
+	 */
+	if (array - head < nums) {
+		CLKBUF_ERR("dts incomplete (%ld of %d), defer\n",
+			   (long)(array - head), nums);
+		kfree(head);
+		return ERR_PTR(-EPROBE_DEFER);
+	}
+
 	set_dts_array(head);
 
 	return head;
