@@ -884,6 +884,11 @@
 	};
 };
 
+&{/ccu@1a0b1000} {
+	/* lib3a.ccu of this device is unsigned, as the 4.19 driver allowed */
+	mediatek,skip-fw-cert;
+};
+
 &mddriver {
 	/*
 	 * The modem trips a DEVAPC violation on INFRASYS_CCIF0_MD as soon as
