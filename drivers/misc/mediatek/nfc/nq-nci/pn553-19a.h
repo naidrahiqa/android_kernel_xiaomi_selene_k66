@@ -23,7 +23,7 @@
 
 #include <linux/ioctl.h>
 #include <linux/cdev.h>
-#include <linux/nfcinfo.h>
+#include <linux/nfc/nfcinfo.h>
 
 #define NFC_SET_PWR			_IOW(0xE9, 0x01, unsigned int)
 #define ESE_SET_PWR			_IOW(0xE9, 0x02, unsigned int)

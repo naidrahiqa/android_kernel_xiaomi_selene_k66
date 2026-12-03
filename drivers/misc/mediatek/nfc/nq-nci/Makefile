@@ -1,0 +1,1 @@
+obj-$(CONFIG_NFC_PN553_19A_DEVICES)	+= pn553-19a.o

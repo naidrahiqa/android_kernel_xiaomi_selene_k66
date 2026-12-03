@@ -26,7 +26,7 @@
 #include <linux/uaccess.h>
 #include "pn553-19a.h"
 #include <linux/clk.h>
-#ifdef CONFIG_COMPAT
+#if IS_ENABLED(CONFIG_COMPAT)
 #include <linux/compat.h>
 #endif
 /** [NFC_MODI] @{ */
@@ -180,7 +180,7 @@ static void nqx_init_stat(struct nqx_dev *nqx_dev)
  *
  * Return: void
  */
-static void nqx_enable_irq(struct nqx_dev *nqx_dev)
+static void __maybe_unused nqx_enable_irq(struct nqx_dev *nqx_dev)
 {
 	unsigned long flags;
 	debug(" Entry\n");
@@ -291,7 +291,7 @@ static ssize_t nfc_read(struct file *filp, char __user *buf,
 	memset(tmp, 0x00, count);
 
 	/* Read data */
-	pr_err("%s : client address: %d \n", __func__, &nqx_dev->client->addr);
+	pr_err("%s : client address: %d \n", __func__, nqx_dev->client->addr);
 	ret = i2c_master_recv(nqx_dev->client, tmp, count);
 	if (ret < 0) {
 		dev_err(&nqx_dev->client->dev,
@@ -388,7 +388,7 @@ static int nqx_standby_write(struct nqx_dev *nqx_dev,
 	int retry_cnt;
 	debug(" Entry\n");
 	for (retry_cnt = 1; retry_cnt <= MAX_RETRY_COUNT; retry_cnt++) {
-		pr_err("%s : client address: %d \n", __func__, &nqx_dev->client->addr);
+		pr_err("%s : client address: %d \n", __func__, nqx_dev->client->addr);
 		ret = i2c_master_send(nqx_dev->client, buf, len);
 		if (ret < 0) {
 			dev_err(&nqx_dev->client->dev,
@@ -521,7 +521,7 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 {
 	int r = 0;
 	struct nqx_dev *nqx_dev = filp->private_data;
-	debug(" Entry arg = %d.\n", arg);
+	debug(" Entry arg = %lu.\n", arg);
 	if (arg == 0) {
 		/*
 		 * We are attempting a hardware reset so let us disable
@@ -624,7 +624,7 @@ int nfc_ioctl_power_states(struct file *filp, unsigned long arg)
 	return r;
 }
 
-#ifdef CONFIG_COMPAT
+#if IS_ENABLED(CONFIG_COMPAT)
 static long nfc_compat_ioctl(struct file *pfile, unsigned int cmd,
 				unsigned long arg)
 {
@@ -692,7 +692,7 @@ static long nfc_ioctl(struct file *pfile, unsigned int cmd,
 			unsigned long arg)
 {
 	int r = 0;
-    debug(" Entry cmd[%d], arg[%d]:\n", cmd, arg);
+    debug(" Entry cmd[%d], arg[%lu]:\n", cmd, arg);
 	switch (cmd) {
 	case NFC_SET_PWR:
 		r = nfc_ioctl_power_states(pfile, arg);
@@ -726,7 +726,7 @@ static const struct file_operations nfc_dev_fops = {
 	.write = nfc_write,
 	.open = nfc_open,
 	.unlocked_ioctl = nfc_ioctl,
-#ifdef CONFIG_COMPAT
+#if IS_ENABLED(CONFIG_COMPAT)
 	.compat_ioctl = nfc_compat_ioctl
 #endif
 };
@@ -1083,8 +1083,7 @@ static inline int gpio_input_init(const struct device * const dev,
 	return r;
 }
 
-static int nqx_probe(struct i2c_client *client,
-			const struct i2c_device_id *id)
+static int nqx_probe(struct i2c_client *client)
 {
 	int r = 0;
 	int irqn = 0;
@@ -1275,7 +1274,7 @@ static int nqx_probe(struct i2c_client *client,
 		goto err_char_dev_register;
 	}
 
-	nqx_dev->nqx_class = class_create(THIS_MODULE, CLASS_NAME);
+	nqx_dev->nqx_class = class_create(CLASS_NAME);
 	if (IS_ERR(nqx_dev->nqx_class)) {
 		dev_err(&client->dev,
 			"%s: failed to register device class\n", __func__);
@@ -1400,9 +1399,8 @@ err_platform_data:
 	return r;
 }
 
-static int nqx_remove(struct i2c_client *client)
+static void nqx_remove(struct i2c_client *client)
 {
-	int ret = 0;
 	struct nqx_dev *nqx_dev;
 
 	nqx_dev = i2c_get_clientdata(client);
@@ -1412,8 +1410,7 @@ static int nqx_remove(struct i2c_client *client)
 	if (!nqx_dev) {
 		dev_err(&client->dev,
 		"%s: device doesn't exist anymore\n", __func__);
-		ret = -ENODEV;
-		goto err;
+		return;
 	}
 
 	unregister_reboot_notifier(&nfcc_notifier);
@@ -1426,16 +1423,16 @@ static int nqx_remove(struct i2c_client *client)
 //	gpio_free(nqx_dev->clkreq_gpio);
 	/* optional gpio, not sure was configured in probe */
 
+#ifndef __MTK_GPIO_DEVM_API
 	gpio_free(nqx_dev->firm_gpio);
 	gpio_free(nqx_dev->irq_gpio);
 	gpio_free(nqx_dev->en_gpio);
+#endif
 	kfree(nqx_dev->kbuf);
 	if (client->dev.of_node)
 		devm_kfree(&client->dev, nqx_dev->pdata);
 
 	kfree(nqx_dev);
-err:
-	return ret;
 }
 
 static int nqx_suspend(struct device *device)
@@ -1477,14 +1474,14 @@ static const struct of_device_id nqx_match_table[] = {
 	{}
 };
 
-MODULE_DEVICE_TABLE(i2c, nqx_match_table);
+MODULE_DEVICE_TABLE(of, nqx_match_table);
+MODULE_DEVICE_TABLE(i2c, nqx_id);
 
 static struct i2c_driver nqx = {
 	.id_table = nqx_id,
 	.probe = nqx_probe,
 	.remove = nqx_remove,
 	.driver = {
-		.owner = THIS_MODULE,
 		.name = "nq-nci",
 		.of_match_table = nqx_match_table,
 		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
@@ -1503,15 +1500,8 @@ static int nfcc_reboot(struct notifier_block *notifier, unsigned long val,
 /*
  * module load/unload record keeping
  */
-extern char *saved_command_line;
 static int __init nqx_dev_init(void)
 {
-	printk(KERN_ERR "saved_command_line:%s", saved_command_line);
-	if (!strstr(saved_command_line, "androidboot.product.hardware.sku=galahad")) {
-		printk(KERN_ERR "not nfc phone!");
-		return -1;
-	}
-	printk(KERN_ERR "nqx nfc init");
 	return i2c_add_driver(&nqx);
 }
 module_init(nqx_dev_init);

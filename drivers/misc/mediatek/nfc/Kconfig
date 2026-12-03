@@ -38,7 +38,9 @@ config NFC_DEBUG
 	  log for debug.
 
 config NFC_PN553_19A_DEVICES
-	tristate "NXP PN553 NFC driver for K19A"
-	depends on I2C
+	tristate "NXP NQ/PN553 NFC controller (nq-nci)"
+	depends on I2C && NFC_CHIP_SUPPORT
 	help
-	  NXP PN553/NQxxx I2C NFC controller driver for Xiaomi K19A (selene/selenes/eos).
+	  NXP NQ-series NFC controller driver exposing /dev/nq-nci, ported
+	  from the 4.19 selene tree. It binds the "nq-nci" node of the stock
+	  dtbo and fails probe with -ENODEV when no chip answers on I2C.
