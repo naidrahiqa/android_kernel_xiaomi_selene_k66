@@ -594,6 +594,16 @@ struct ISP_PM_QOS_INFO_STRUCT {
 	struct ISP_BW      port_bw[_cam_max_]; /* For k510 */
 };
 
+/*
+ * 4.19 (MIUI S) HAL layout: no per-port bandwidth, 12 bytes.
+ * 4.19 builds this with CONFIG_MTK_CAMERA_ISP_PM_QOS_NO_PORT_BW=y.
+ */
+struct ISP_PM_QOS_INFO_LEGACY_STRUCT {
+	unsigned int       bw_value;
+	unsigned int       module;
+	unsigned int       fps;
+};
+
 /*******************************************************************************
  * pass1 real time buffer control use cq0c
  ******************************************************************************/
@@ -807,6 +817,14 @@ enum ISP_HALT_DMA_ENUM {
 	_IOW(ISP_MAGIC, ISP_CMD_SET_SEC_ENABLE, unsigned int)
 #define ISP_SET_VIR_CQCNT \
 	_IOWR(ISP_MAGIC, ISP_CMD_SET_VIR_CQCNT, unsigned int)
+
+/* Numbers issued by the 4.19-era HAL (see l24 camera_isp.c) */
+#define ISP_SET_PM_QOS_INFO_LEGACY  \
+	_IOWR(ISP_MAGIC, ISP_CMD_SET_PM_QOS_INFO, \
+	      struct ISP_PM_QOS_INFO_LEGACY_STRUCT)
+/* HAL without TRANSFOR_CCU_REG numbers VIR_CQCNT one lower */
+#define ISP_SET_VIR_CQCNT_LEGACY \
+	_IOWR(ISP_MAGIC, ISP_CMD_SET_SEC_ENABLE, unsigned int)
 
 #if IS_ENABLED(CONFIG_COMPAT)
 #define COMPAT_ISP_READ_REGISTER      \

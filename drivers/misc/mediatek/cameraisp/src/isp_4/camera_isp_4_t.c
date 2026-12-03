@@ -585,6 +585,15 @@ static unsigned int g_virtual_cq_cnt[2] = {0, 0};
 static unsigned int g_virtual_cq_cnt_a;
 static unsigned int g_virtual_cq_cnt_b;
 
+/* 4.19 HAL PM QoS: ISP_SET_PM_QOS_INFO stores, ISP_SET_PM_QOS(1) applies */
+struct ISP_PM_QOS_LEGACY_STATE {
+	unsigned int fps;
+	unsigned int bw_sum;
+	unsigned int valid;
+};
+static struct ISP_PM_QOS_LEGACY_STATE G_PM_QOS[ISP_IRQ_TYPE_INT_CAM_B_ST + 1];
+static unsigned int PMQoS_BW_value;
+
 static wait_queue_head_t P2WaitQueueHead_WaitDeque;
 static wait_queue_head_t P2WaitQueueHead_WaitFrame;
 static wait_queue_head_t P2WaitQueueHead_WaitFrameEQDforDQ;
@@ -7041,11 +7050,65 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			Ret = -EFAULT;
 		}
 	} break;
+	case ISP_SET_PM_QOS_INFO_LEGACY: {
+		/* 4.19: store bw and fps/10, applied by ISP_SET_PM_QOS(1) */
+		struct ISP_PM_QOS_INFO_LEGACY_STRUCT pm_qos_info;
+
+		if (copy_from_user(&pm_qos_info, (void *)Param,
+				   sizeof(pm_qos_info)) == 0) {
+			if (pm_qos_info.module < ISP_IRQ_TYPE_INT_CAM_A_ST ||
+			    pm_qos_info.module > ISP_IRQ_TYPE_INT_CAM_B_ST) {
+				LOG_NOTICE("HW_module error:%d",
+					pm_qos_info.module);
+				Ret = -EFAULT;
+				break;
+			}
+			G_PM_QOS[pm_qos_info.module].bw_sum =
+						pm_qos_info.bw_value;
+			G_PM_QOS[pm_qos_info.module].fps =
+						pm_qos_info.fps / 10;
+			G_PM_QOS[pm_qos_info.module].valid = 1;
+		} else {
+			LOG_NOTICE(
+				"ISP_SET_PM_QOS_INFO(legacy) copy_from_user failed\n");
+			Ret = -EFAULT;
+		}
+	} break;
 	case ISP_SET_PM_QOS:
 		if (copy_from_user(DebugFlag, (void *)Param,
 				   sizeof(unsigned int) * 2) == 0) {
-			if (DebugFlag[0] == 0)
+			if (DebugFlag[1] < ISP_IRQ_TYPE_INT_CAM_A_ST ||
+			    DebugFlag[1] > ISP_IRQ_TYPE_INT_CAM_B_ST) {
+				LOG_NOTICE("HW_module error:%d", DebugFlag[1]);
+				Ret = -EFAULT;
+				break;
+			}
+			if (DebugFlag[0] == 0) {
+				G_PM_QOS[DebugFlag[1]].bw_sum = 0;
+				G_PM_QOS[DebugFlag[1]].fps = 0;
+				G_PM_QOS[DebugFlag[1]].valid = 0;
 				ISP4_SetPMQOS(E_BW_CLR, DebugFlag[1], DebugFlag);
+			} else if (DebugFlag[0] == 1 &&
+				   G_PM_QOS[DebugFlag[1]].valid) {
+				/* 4.19: MByte/s = bw_sum * fps / 1e6 */
+				struct ISP_BW bw[_cam_max_] = {};
+				unsigned int bw_cal =
+					(G_PM_QOS[DebugFlag[1]].bw_sum *
+					 G_PM_QOS[DebugFlag[1]].fps) / 1000000;
+
+				bw[_imgo_].peak = bw_cal;
+				bw[_imgo_].avg = bw_cal;
+				ISP4_SetPMQOS(E_BW_UPDATE, DebugFlag[1],
+					      (unsigned int *)bw);
+				if (PMQoS_BW_value != bw_cal) {
+					pr_info("PM_QoS: module[%d], bw[%d], fps[%d], total bw = %d MB/s\n",
+						DebugFlag[1],
+						G_PM_QOS[DebugFlag[1]].bw_sum,
+						G_PM_QOS[DebugFlag[1]].fps,
+						bw_cal);
+					PMQoS_BW_value = bw_cal;
+				}
+			}
 		} else {
 			LOG_NOTICE("ISP_SET_PM_QOS copy_from_user failed\n");
 			Ret = -EFAULT;
@@ -7247,6 +7310,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 		}
 		LOG_NOTICE("ISP_SET_SEC_ENABLE sec_on = %d\n", sec_on);
 		break;
+	case ISP_SET_VIR_CQCNT_LEGACY:
 	case ISP_SET_VIR_CQCNT:
 		if (copy_from_user(&g_virtual_cq_cnt, (void *)Param,
 			sizeof(unsigned int)*2) == 0) {
@@ -7605,9 +7669,11 @@ static long ISP_ioctl_compat(struct file *filp, unsigned int cmd,
 	case ISP_GET_SUPPORTED_ISP_CLOCKS:
 	case ISP_GET_CUR_ISP_CLOCK:
 	case ISP_SET_PM_QOS_INFO:
+	case ISP_SET_PM_QOS_INFO_LEGACY:
 	case ISP_SET_PM_QOS:
 	case ISP_SET_SEC_DAPC_REG:
 	case ISP_SET_VIR_CQCNT:
+	case ISP_SET_VIR_CQCNT_LEGACY:
 		return filp->f_op->unlocked_ioctl(filp, cmd, arg);
 	default:
 		return -ENOIOCTLCMD;
