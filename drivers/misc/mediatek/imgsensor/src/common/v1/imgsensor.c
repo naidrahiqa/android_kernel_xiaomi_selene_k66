@@ -36,7 +36,9 @@
 #endif
 
 // #if IS_ENABLED(CONFIG_MTK_CCU)
-// #include "ccu_inc.h"
+#if IS_ENABLED(CONFIG_MTK_CCU)
+#include "ccu_inc.h"
+#endif
 // #endif
 
 #include "kd_camera_typedef.h"
@@ -167,11 +169,11 @@ imgsensor_sensor_open(struct IMGSENSOR_SENSOR *psensor)
 	struct IMGSENSOR_SENSOR_INST *psensor_inst = &psensor->inst;
 	struct SENSOR_FUNCTION_STRUCT *psensor_func =  psensor->pfunc;
 
-// #if IS_ENABLED(CONFIG_MTK_CCU)
-	// struct ccu_sensor_info ccuSensorInfo;
-	// enum IMGSENSOR_SENSOR_IDX sensor_idx = psensor->inst.sensor_idx;
-	// struct i2c_client *pi2c_client = NULL;
-// #endif
+#if IS_ENABLED(CONFIG_MTK_CCU)
+	struct ccu_sensor_info ccuSensorInfo;
+	enum IMGSENSOR_SENSOR_IDX sensor_idx = psensor->inst.sensor_idx;
+	struct i2c_client *pi2c_client = NULL;
+#endif
 
 	IMGSENSOR_FUNCTION_ENTRY();
 
@@ -213,23 +215,20 @@ imgsensor_sensor_open(struct IMGSENSOR_SENSOR *psensor)
 			PK_DBG("SensorOpen fail");
 		} else {
 			psensor_inst->state = IMGSENSOR_STATE_OPEN;
-// #if IS_ENABLED(CONFIG_MTK_CCU)
-			// ccuSensorInfo.slave_addr =
-			    // (psensor_inst->i2c_cfg.pinst->msg->addr << 1);
-
-			// ccuSensorInfo.sensor_name_string =
-			    // (char *)(psensor_inst->psensor_name);
-
-			// pi2c_client = psensor_inst->i2c_cfg.pinst->pi2c_client;
-			// if (pi2c_client)
-				// ccuSensorInfo.i2c_id =
-					// (((struct mt_i2c *) i2c_get_adapdata(
-						// pi2c_client->adapter))->id);
-			// else
-				// ccuSensorInfo.i2c_id = -1;
-
-			// ccu_set_sensor_info(sensor_idx, &ccuSensorInfo);
-// #endif
+#if IS_ENABLED(CONFIG_MTK_CCU)
+			/*
+			 * The CCU runs AE and needs the sensor name, its I2C
+			 * address and bus.
+			 */
+			ccuSensorInfo.slave_addr =
+			    (psensor_inst->i2c_cfg.pinst->msg->addr << 1);
+			ccuSensorInfo.sensor_name_string =
+			    (char *)(psensor_inst->psensor_name);
+			pi2c_client = psensor_inst->i2c_cfg.pinst->pi2c_client;
+			ccuSensorInfo.i2c_id = pi2c_client ?
+				pi2c_client->adapter->nr : -1;
+			ccu_set_sensor_info(sensor_idx, &ccuSensorInfo);
+#endif
 			if (pgimgsensor->imgsensor_oc_irq_enable != NULL)
 				pgimgsensor->imgsensor_oc_irq_enable(
 						psensor->inst.sensor_idx, true);
