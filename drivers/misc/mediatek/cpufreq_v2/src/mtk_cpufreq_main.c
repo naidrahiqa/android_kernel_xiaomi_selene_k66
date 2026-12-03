@@ -1204,6 +1204,8 @@ static int mtk_cpufreq_get_cpu_power( struct device *dev, unsigned long *uW, uns
 	of_node_put(np);
 
 	lv = _mt_cpufreq_get_cpu_level();
+	if (lv >= NUM_CPU_LEVEL)
+		return -ENODEV;
 
 	cluster = _get_cpu_dvfs_id(cpu);
 	opp_tbl_info = &opp_tbls[cluster][lv];
@@ -1263,6 +1265,9 @@ static int _mt_cpufreq_init(struct cpufreq_policy *policy)
 		struct opp_tbl_m_info *opp_tbl_m_cci_info;
 		struct mt_cpu_dvfs *p_cci;
 #endif
+
+		if (lv >= NUM_CPU_LEVEL)
+			return -ENODEV;
 
 		cpufreq_ver("DVFS: @%s: %s(cpu_id = %d)\n",
 			__func__, cpu_dvfs_get_name(p), p->cpu_id);
@@ -1703,6 +1708,10 @@ static int _mt_cpufreq_pdrv_probe(struct platform_device *pdev)
 #endif
 
 	FUNC_ENTER(FUNC_LV_MODULE);
+#if IS_ENABLED(CONFIG_MTK_PPM_V3)
+	if (lv >= NUM_CPU_LEVEL)
+		return -ENODEV;
+#endif
 	/* init proc */
 	cpufreq_procfs_init();
 	_mt_cpufreq_aee_init();
@@ -1832,6 +1841,11 @@ static struct platform_driver _mt_cpufreq_pdrv = {
 static int __init _mt_cpufreq_tbl_init(void)
 {
 	unsigned int lv = _mt_cpufreq_get_cpu_level();
+
+	if (lv >= NUM_CPU_LEVEL) {
+		tag_pr_notice("%s: cpu level unavailable, abort\n", __func__);
+		return -ENODEV;
+	}
 	struct mt_cpu_dvfs *p;
 	int i, j;
 	struct opp_tbl_info *opp_tbl_info;
@@ -1888,7 +1902,9 @@ static int __init _mt_cpufreq_pdrv_init(void)
 
 	tag_pr_notice("[START]:%s\n", __func__);
 
-	_mt_cpufreq_tbl_init();
+	ret = _mt_cpufreq_tbl_init();
+	if (ret)
+		return ret;
 #ifdef ENABLE_DOE
 	tag_pr_notice("@@~ %s DVFS state = %d\n", __func__, dvfs_doe.state);
 	if (!dvfs_doe.state)

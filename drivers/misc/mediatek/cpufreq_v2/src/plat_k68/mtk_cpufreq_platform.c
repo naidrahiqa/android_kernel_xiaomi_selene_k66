@@ -590,15 +590,16 @@ unsigned int _mt_cpufreq_get_cpu_level(void)
 
 	efuse_cell = of_nvmem_cell_get(dev_node, "efuse_segment_cell");
 	if (IS_ERR(efuse_cell)) {
-		pr_info("@%s: cannot get efuse_segment_cell\n", __func__);
-		return PTR_ERR(efuse_cell);
+		pr_info("@%s: cannot get efuse_segment_cell (%ld)\n",
+			__func__, PTR_ERR(efuse_cell));
+		return NUM_CPU_LEVEL;	/* invalid: callers must not index with it */
 	}
 
 	efuse_buf = (unsigned int *)nvmem_cell_read(efuse_cell, &efuse_len);
 	nvmem_cell_put(efuse_cell);
 	if (IS_ERR(efuse_buf)) {
 		pr_info("@%s: cannot get efuse_buf\n", __func__);
-		return PTR_ERR(efuse_buf);
+		return NUM_CPU_LEVEL;
 	}
 
 	val = (*efuse_buf);
@@ -621,15 +622,16 @@ unsigned int _mt_cpufreq_get_cpu_level(void)
 
 	efuse_cell = of_nvmem_cell_get(dev_node, "efuse_ptpod_cell");
 	if (IS_ERR(efuse_cell)) {
-		pr_info("@%s: cannot get efuse_ptpod_cell\n", __func__);
-		return PTR_ERR(efuse_cell);
+		pr_info("@%s: cannot get efuse_ptpod_cell (%ld)\n",
+			__func__, PTR_ERR(efuse_cell));
+		return NUM_CPU_LEVEL;
 	}
 
 	efuse_buf = (unsigned int *)nvmem_cell_read(efuse_cell, &efuse_len);
 	nvmem_cell_put(efuse_cell);
 	if (IS_ERR(efuse_buf)) {
 		pr_info("@%s: cannot get efuse_buf\n", __func__);
-		return PTR_ERR(efuse_buf);
+		return NUM_CPU_LEVEL;
 	}
 	ptp_val = (*efuse_buf & 0xF0);
 	kfree(efuse_buf);
