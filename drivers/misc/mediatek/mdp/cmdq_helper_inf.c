@@ -27,6 +27,12 @@ static struct cmdqMDPFuncStruct *cmdq_mdp_get_func_priv(void)
 
 static bool cmdq_core_is_valid_group_priv(u32 engGroup)
 {
+	/* the MDP driver fills mdp_funcs when it is initialised; before that
+	 * there is no group table
+	 */
+	if (!cmdq_mdp_get_func_priv()->getGroupMax)
+		return false;
+
 	/* check range */
 	if (engGroup >= cmdq_mdp_get_func_priv()->getGroupMax())
 		return false;
@@ -44,12 +50,19 @@ EXPORT_SYMBOL(cmdq_core_should_print_msg);
 
 u32 mdp_get_group_isp(void)
 {
+	/* MDP driver not initialised yet: return an invalid group, which
+	 * cmdqCoreRegisterCB() rejects
+	 */
+	if (!cmdq_mdp_get_func_priv()->getGroupIsp)
+		return U32_MAX;
 	return cmdq_mdp_get_func_priv()->getGroupIsp();
 }
 EXPORT_SYMBOL(mdp_get_group_isp);
 
 u32 mdp_get_group_wpe(void)
 {
+	if (!cmdq_mdp_get_func_priv()->getGroupWpe)
+		return U32_MAX;
 	return cmdq_mdp_get_func_priv()->getGroupWpe();
 }
 EXPORT_SYMBOL(mdp_get_group_wpe);
@@ -62,6 +75,10 @@ s32 cmdqCoreRegisterCB(u32 engGroup,
 
 	if (!cmdq_core_is_valid_group_priv(engGroup))
 		return -EFAULT;
+
+	/* cmdq_group_cb is allocated by the MDP driver probe */
+	if (!cmdq_group_cb)
+		return -EPROBE_DEFER;
 
 	CMDQ_MSG("Register %d group engines' callback\n", engGroup);
 	CMDQ_MSG("clockOn:%ps dumpInfo:%ps resetEng:%ps clockOff:%ps\n",
