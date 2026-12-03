@@ -161,9 +161,10 @@ static int __maybe_unused led_i2c_set(struct mt_led_data *mdev,
 	int version = mtk_drm_get_lcm_version();
 
 	pr_debug("set brightness %d, version:%d", brightness, version);
-	if (version == MTK_COMMON_LCM_DRV)
+	/* both providers are weak: the gate IC modules are not built on every board */
+	if (version == MTK_COMMON_LCM_DRV && mtk_drm_gateic_set_backlight)
 		return mtk_drm_gateic_set_backlight(brightness, 2);
-	else if (version == MTK_LEGACY_LCM_DRV)
+	else if (version == MTK_LEGACY_LCM_DRV && _gate_ic_backlight_set)
 		return _gate_ic_backlight_set(brightness);
 	pr_notice("%s, gate ic is not ready yet\n", __func__);
 	return 0;
