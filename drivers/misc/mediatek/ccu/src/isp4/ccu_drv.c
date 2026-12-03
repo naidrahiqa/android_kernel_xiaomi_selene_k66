@@ -946,6 +946,8 @@ static long ccu_ioctl(struct file *flip, unsigned int cmd, unsigned long arg)
 
 		char *sensor_names[IMGSENSOR_SENSOR_IDX_MAX_NUM];
 
+		/* ret still holds the power status checked above */
+		ret = 0;
 		ccu_get_sensor_name(sensor_names);
 		for (i = IMGSENSOR_SENSOR_IDX_MIN_NUM;
 			i < IMGSENSOR_SENSOR_IDX_MAX_NUM ; i++){
