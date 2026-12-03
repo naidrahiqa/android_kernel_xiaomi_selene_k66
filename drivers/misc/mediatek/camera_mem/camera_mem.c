@@ -28,6 +28,7 @@
 
 #include "camera_mem.h"
 #include "mtk_heap.h"
+#include "mtk_ion_compat.h"
 #include "cam_common.h"
 
 #if IS_ENABLED(CONFIG_COMPAT)
@@ -943,6 +944,9 @@ static int cam_mem_probe(struct platform_device *pDev)
 		LOG_INF("dma_set_mask_and_coherent(%s, DMA_BIT_MASK(%d))\n",
 			pDev->dev.of_node->name, bit_mask_val);
 
+	/* The 4.19 camera HAL gets its IOVAs from /dev/ion */
+	mtk_ion_compat_set_iova_dev(&pDev->dev);
+
 	/* Create class register */
 	pCamMemClass = class_create("CamMemDrv");
 	if (IS_ERR(pCamMemClass)) {
@@ -981,6 +985,8 @@ EXIT:
 static int cam_mem_remove(struct platform_device *pDev)
 {
 	LOG_NOTICE("+\n");
+
+	mtk_ion_compat_set_iova_dev(NULL);
 
 	/* unregister char driver. */
 	cam_mem_UnregCharDev();
