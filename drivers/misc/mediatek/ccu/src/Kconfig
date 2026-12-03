@@ -48,3 +48,11 @@ config MTK_CCU_ISP6S
 	  into the kernel.
 	  Select no to build the ISP6S CCU driver as
 	  a kernel module.
+
+config MTK_CCU_ISP4_ONLY
+	bool "Build only the ISP4 CCU driver when MTK_CCU=m"
+	default n
+	depends on MTK_CCU
+	help
+	  With MTK_CCU=m both ccu_isp4 and ccu_isp6s are built and both
+	  bind to "mediatek,ccu". Say Y on ISP4 platforms to skip ccu_isp6s.
