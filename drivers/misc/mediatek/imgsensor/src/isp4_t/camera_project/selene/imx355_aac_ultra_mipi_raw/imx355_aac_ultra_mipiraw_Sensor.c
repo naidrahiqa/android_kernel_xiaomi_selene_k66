@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2016 MediaTek Inc.
  *
@@ -39,7 +40,6 @@
 #include <linux/uaccess.h>
 #include <linux/fs.h>
 #include <linux/atomic.h>
-#include <linux/ktime.h>
 #include <linux/types.h>
 
 #include "kd_camera_typedef.h"
@@ -270,7 +270,7 @@ static struct imgsensor_struct imgsensor = {
 	/* auto flicker enable: KAL_FALSE for disable auto flicker,
 	 * KAL_TRUE for enable auto flicker
 	 */
-	.test_pattern = KAL_TRUE,
+	.test_pattern = KAL_FALSE,
 
 	/* current scenario id */
 	.current_scenario_id = MSDK_SCENARIO_ID_CAMERA_PREVIEW,
@@ -3092,7 +3092,7 @@ static kal_uint32 open(void)
 	imgsensor.dummy_pixel = 0;
 	imgsensor.dummy_line = 0;
 	imgsensor.hdr_mode = 0;
-	imgsensor.test_pattern = KAL_TRUE;
+	imgsensor.test_pattern = KAL_FALSE;
 	imgsensor.current_fps = imgsensor_info.pre.max_framerate;
 	spin_unlock(&imgsensor_drv_lock);
 
