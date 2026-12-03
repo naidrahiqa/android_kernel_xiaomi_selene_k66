@@ -10,8 +10,9 @@
 #include <linux/netlink.h>
 #include <linux/cdev.h>
 #include <linux/input.h>
-#include <linux/notifier.h>
 #include <linux/spi/spi.h>
+#include <linux/notifier.h>
+#include <linux/pinctrl/consumer.h>
 
 /**************************debug******************************/
 #define ERR_LOG  (0)
@@ -207,12 +208,10 @@ struct gf_device {
 	u8  need_update;
 	u32 irq;
 
-#ifdef CONFIG_OF
 	struct pinctrl *pinctrl_gpios;
 	struct pinctrl_state *pins_irq;
 	struct pinctrl_state *pins_miso_spi, *pins_miso_pullhigh, *pins_miso_pulllow, *pins_spi_cs_high, *pins_spi_cs_low, *pins_spi_mode;
 	struct pinctrl_state *pins_reset_high, *pins_reset_low;
-#endif
 };
 
 /**************************REE SPI******************************/
@@ -233,20 +232,26 @@ struct gf_device {
 
 /**********************function defination**********************/
 extern bool goodix_fp_exist;
-extern bool fpc1022_fp_exist;
 extern struct spi_device *spi_fingerprint;
-int gf_spi_read_bytes_ree(struct gf_device *gf_dev, u16 addr, u32 data_len, u8 *rx_buf);
-int gf_spi_write_bytes_ree(struct gf_device *gf_dev, u16 addr, u32 data_len, u8 *tx_buf);
-int gf_spi_read_byte_ree(struct gf_device *gf_dev, u16 addr, u8 *value);
-int gf_spi_write_byte_ree(struct gf_device *gf_dev, u16 addr, u8 value);
-int gf_ioctl_transfer_raw_cmd(struct gf_device *gf_dev, unsigned long arg, unsigned int bufsiz);
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_SPI_MT65XX) || IS_ENABLED(CONFIG_SPI_MT65XX)
+extern bool fpc1022_fp_exist;
+/*
+ * 6.6 spi-mt65xx has no mt_spi_{enable,disable}_master_clk(); the spi core
+ * clocks the master through runtime PM, so these are no-ops unless a kernel
+ * provides them (define GF_HAVE_MT_SPI_MASTER_CLK).
+ */
+#ifdef GF_HAVE_MT_SPI_MASTER_CLK
 extern void mt_spi_enable_master_clk(struct spi_device *spidev);
 extern void mt_spi_disable_master_clk(struct spi_device *spidev);
 #else
-static inline void mt_spi_enable_master_clk(struct spi_device *spidev) {}
-static inline void mt_spi_disable_master_clk(struct spi_device *spidev) {}
+static inline void mt_spi_enable_master_clk(struct spi_device *spidev) { }
+static inline void mt_spi_disable_master_clk(struct spi_device *spidev) { }
 #endif
+
+/* spi_transfer.delay_usecs is gone; use the struct spi_delay */
+#define GF_XFER_DELAY_US(x, us) do { \
+		(x)->delay.value = (us); \
+		(x)->delay.unit = SPI_DELAY_UNIT_USECS; \
+	} while (0)
 
 #endif
 

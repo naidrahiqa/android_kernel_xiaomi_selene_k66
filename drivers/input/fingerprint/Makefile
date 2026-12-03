@@ -1,7 +1,5 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
 #
-# Makefile for all kinds of Fingerprint
+# Makefile for the fingerprint device drivers.
 #
-
-obj-$(CONFIG_GOODIX_FINGERPRINT) += goodix/
-obj-$(CONFIG_FPC_FINGERPRINT) += fpc/
+obj-$(CONFIG_GOODIX_FINGERPRINT)	+= goodix/

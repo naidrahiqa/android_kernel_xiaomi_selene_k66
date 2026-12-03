@@ -8,51 +8,40 @@
 #include <linux/mutex.h>
 #include <linux/io.h>
 #include <linux/gpio.h>
-#include <linux/slab.h>
-#include <linux/delay.h>
-#include <linux/uaccess.h>
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
-#include "mtk_disp_notify.h"
-#elif IS_ENABLED(CONFIG_FB)
-#include <linux/fb.h>
-#endif
 #include <linux/interrupt.h>
 #include <linux/types.h>
 #include <linux/module.h>
 #include <linux/init.h>
 #include <linux/atomic.h>
 #include <linux/timer.h>
-
-#include "teei_fp.h"
-#include "tee_client_api.h"
-
-#include <linux/notifier.h>
-
-#ifdef CONFIG_OF
+#include <linux/poll.h>
+#include <linux/pm_wakeup.h>
+#include <linux/delay.h>
 #include <linux/of.h>
 #include <linux/of_irq.h>
 #include <linux/of_platform.h>
-#endif
-
-#ifdef CONFIG_COMPAT
+#include <linux/of_address.h>
 #include <linux/compat.h>
-#endif
-
 #include <linux/clk.h>
-
-#include <net/sock.h>
+#include <linux/notifier.h>
+#include <linux/pinctrl/consumer.h>
+#include <linux/regulator/consumer.h>
 #include <linux/spi/spi.h>
 #include <linux/spi/spidev.h>
+#include <net/sock.h>
+#include <net/netlink.h>
+
+#include "teei_fp.h"
+#include "tee_client_api.h"
 
 #if IS_ENABLED(CONFIG_HQ_SYSFS_SUPPORT)
 #include <linux/hqsysfs.h>
 #endif
 
-#include <linux/of_address.h>
+/* display on/off events (replaces the 4.19 fb notifier) */
+#include "mtk_disp_notify.h"
 
 #include "gf_spi_tee.h"
-#include <linux/pinctrl/consumer.h>
-#include <linux/regulator/consumer.h>
 
 #define WAKELOCK_HOLD_TIME 500 /* in ms */
 
@@ -78,6 +67,7 @@
 /* for Upstream SPI ,just tell SPI about the clock */
 static u32 gf_spi_speed = 1 * 1000000;
 u8 g_debug_level;
+EXPORT_SYMBOL_GPL(g_debug_level);
 bool goodix_fp_exist;
 EXPORT_SYMBOL_GPL(goodix_fp_exist);
 struct spi_device *spi_fingerprint;
@@ -95,7 +85,6 @@ static unsigned int bufsiz = (25 * 1024);
 module_param(bufsiz, uint, S_IRUGO);
 MODULE_PARM_DESC(bufsiz, "maximum data bytes for SPI message");
 
-#ifdef CONFIG_OF
 static const struct of_device_id gf_of_match[] = {
 	//{ .compatible = "mediatek,fingerprint", },
 	//{ .compatible = "mediatek,goodix-fp", },
@@ -103,7 +92,6 @@ static const struct of_device_id gf_of_match[] = {
 	{},
 };
 MODULE_DEVICE_TABLE(of, gf_of_match);
-#endif
 
 static int gf_spi_read_bytes(struct gf_device *gf_dev, u16 addr, u32 data_len, u8 *rx_buf);
 
@@ -130,6 +118,7 @@ static const struct attribute_group gf_debug_attr_group = {
 	.attrs = gf_debug_attrs,
 	.name = "debug"
 };
+
 
 /* -------------------------------------------------------------------- */
 /* timer function								*/
@@ -160,7 +149,6 @@ long int kernel_time(unsigned int step)
 /* -------------------------------------------------------------------- */
 static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 {
-#ifdef CONFIG_OF
 	int ret;
 	int virq;
 
@@ -197,26 +185,6 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 	}
 
 	gf_debug(ERR_LOG, "[gf][goodix_test] %s goodix_irq found\n", __func__);
-#ifdef SUPPORT_REE_OSWEGO
-	gf_dev->pins_miso_spi = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "miso_spi");
-	if (IS_ERR(gf_dev->pins_miso_spi)) {
-		ret = PTR_ERR(gf_dev->pins_miso_spi);
-		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl miso_spi\n", __func__);
-		return ret;
-	}
-	gf_dev->pins_miso_pullhigh = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "miso_pullhigh");
-	if (IS_ERR(gf_dev->pins_miso_pullhigh)) {
-		ret = PTR_ERR(gf_dev->pins_miso_pullhigh);
-		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl miso_pullhigh\n", __func__);
-		return ret;
-	}
-	gf_dev->pins_miso_pulllow = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "miso_pulllow");
-	if (IS_ERR(gf_dev->pins_miso_pulllow)) {
-		ret = PTR_ERR(gf_dev->pins_miso_pulllow);
-		gf_debug(ERR_LOG, "%s can't find fingerprint pinctrl miso_pulllow\n", __func__);
-		return ret;
-	}
-#endif
 #ifdef CONFIG_TARGET_PRODUCT_SELENE
 	gf_dev->pins_reset_high = pinctrl_lookup_state(gf_dev->pinctrl_gpios, "reset_high");
 	if (IS_ERR(gf_dev->pins_reset_high)) {
@@ -268,7 +236,6 @@ static int gf_get_gpio_dts_info(struct gf_device *gf_dev)
 #endif
 
 	gf_debug(DEBUG_LOG, "%s, get pinctrl success!\n", __func__);
-#endif
 	return 0;
 }
 
@@ -298,12 +265,10 @@ static void gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 		pr_err("%s %d now reset sensor,pull low\n", __func__, __LINE__);
 	/* TODO:  set power  according to actual situation  */
 		enable = 0;
-		#ifdef CONFIG_OF
 		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_low);
 		mdelay(15);
 		pr_err("%s %d now reset sensor pull high\n", __func__, __LINE__);
 		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_high);
-		#endif
 	} else if (!onoff && !enable) {
 		pr_err("%s %d do nothing\n", __func__, __LINE__);
 		enable = 1;
@@ -313,8 +278,9 @@ static void gf_hw_power_enable(struct gf_device *gf_dev, u8 onoff)
 static void gf_spi_clk_enable(struct gf_device *gf_dev, u8 bonoff)
 {
 	static int count;
-
 	pr_err("%s line:%d try to control spi clk\n", __func__, __LINE__);
+
+
 	if (bonoff && (count == 0)) {
 		pr_err("%s line:%d enable spi clk\n", __func__, __LINE__);
 		mt_spi_enable_master_clk(gf_dev->spi);
@@ -333,7 +299,6 @@ static void gf_bypass_flash_gpio_cfg(void)
 
 static void gf_irq_gpio_cfg(struct gf_device *gf_dev)
 {
-#ifdef CONFIG_OF
 	struct device_node *node;
 
 	//pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_irirq);
@@ -346,25 +311,20 @@ static void gf_irq_gpio_cfg(struct gf_device *gf_dev)
 	} else
 		gf_debug(ERR_LOG, "%s can't find compatible node\n", __func__);
 
-#endif
 }
 
 static void gf_reset_gpio_cfg(struct gf_device *gf_dev)
 {
-#ifdef CONFIG_OF
 	pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_high);
-#endif
 
 }
 
 /* delay ms after reset */
 static void gf_hw_reset(struct gf_device *gf_dev, u8 delay)
 {
-#ifdef CONFIG_OF
 	pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_low);
 	mdelay(5);
 	pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_reset_high);
-#endif
 
 	if (delay) {
 		/* delay is configurable */
@@ -504,27 +464,25 @@ static int gf_netlink_destroy(struct gf_device *gf_dev)
 }
 
 /* -------------------------------------------------------------------- */
-/* early suspend callback and suspend/resume functions          */
+/* screen on/off callback                                       */
 /* -------------------------------------------------------------------- */
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
+
 static int gf_disp_notifier_callback(struct notifier_block *self,
 			unsigned long event, void *data)
 {
 	struct gf_device *gf_dev = NULL;
-	int *evdata = (int *)data;
-	int blank;
+	int *blank = data;
 
 	FUNC_ENTRY();
 
-	if (!evdata || event != MTK_DISP_EVENT_BLANK)
+	if (event != MTK_DISP_EVENT_BLANK || !blank)
 		return 0;
 
 	gf_dev = container_of(self, struct gf_device, notifier);
-	blank = *evdata;
 
-	gf_debug(INFO_LOG, "[%s] : enter, blank=0x%x\n", __func__, blank);
+	gf_debug(INFO_LOG, "[%s] : enter, blank=0x%x\n", __func__, *blank);
 
-	switch (blank) {
+	switch (*blank) {
 	case MTK_DISP_BLANK_UNBLANK:
 		gf_debug(INFO_LOG, "[%s] : lcd on notify\n", __func__);
 		gf_netlink_send(gf_dev, GF_NETLINK_SCREEN_ON);
@@ -542,44 +500,6 @@ static int gf_disp_notifier_callback(struct notifier_block *self,
 	FUNC_EXIT();
 	return 0;
 }
-#elif IS_ENABLED(CONFIG_FB)
-static int gf_fb_notifier_callback(struct notifier_block *self,
-			unsigned long event, void *data)
-{
-	struct gf_device *gf_dev = NULL;
-	struct fb_event *evdata = data;
-	unsigned int blank;
-	int retval = 0;
-	FUNC_ENTRY();
-
-	/* If we aren't interested in this event, skip it immediately ... */
-	if (event != FB_EVENT_BLANK /* FB_EARLY_EVENT_BLANK */)
-		return 0;
-
-	gf_dev = container_of(self, struct gf_device, notifier);
-	blank = *(int *)evdata->data;
-
-	gf_debug(INFO_LOG, "[%s] : enter, blank=0x%x\n", __func__, blank);
-
-	switch (blank) {
-	case FB_BLANK_UNBLANK:
-		gf_debug(INFO_LOG, "[%s] : lcd on notify\n", __func__);
-		gf_netlink_send(gf_dev, GF_NETLINK_SCREEN_ON);
-		break;
-
-	case FB_BLANK_POWERDOWN:
-		gf_debug(INFO_LOG, "[%s] : lcd off notify\n", __func__);
-		gf_netlink_send(gf_dev, GF_NETLINK_SCREEN_OFF);
-		break;
-
-	default:
-		gf_debug(INFO_LOG, "[%s] : other notifier, ignore\n", __func__);
-		break;
-	}
-	FUNC_EXIT();
-	return retval;
-}
-#endif
 
 /* -------------------------------------------------------------------- */
 /* file operation function                                              */
@@ -589,62 +509,6 @@ static ssize_t gf_read(struct file *filp, char __user *buf, size_t count, loff_t
 	int retval = 0;
 
 #ifdef SUPPORT_REE_SPI
-#ifdef SUPPORT_REE_OSWEGO
-	struct gf_device *gf_dev = NULL;
-	u8 status;
-	u8 *transfer_buf = NULL;
-	u16 checksum = 0;
-	int i;
-
-	FUNC_ENTRY();
-	gf_dev = (struct gf_device *)filp->private_data;
-
-	gf_spi_read_byte_ree(gf_dev, 0x8140, &status);
-	if ((status & 0xF0) != 0xC0) {
-		gf_debug(ERR_LOG, "%s: no image data available\n", __func__);
-		return 0;
-	} else {
-		if ((count > bufsiz) || (count == 0)) {
-			gf_debug(ERR_LOG, "%s: request transfer length larger than maximum buffer\n", __func__);
-			return -EINVAL;
-		} else {
-			transfer_buf = kzalloc((count + 10), GFP_KERNEL);
-			if (transfer_buf == NULL) {
-				gf_debug(ERR_LOG, "%s: failed to allocate transfer buffer\n", __func__);
-				return -EMSGSIZE;
-			}
-		}
-	}
-
-	/* set spi to high speed */
-	gf_spi_speed = 6 * 1000000;
-
-	gf_spi_read_bytes_ree(gf_dev, 0x8140, count + 10, transfer_buf);
-
-	/* check checksum */
-	checksum = 0;
-	for (i = 0; i < (count + 6); i++) {
-		checksum += *(transfer_buf + 2 + i);
-	}
-	if (checksum != ((*(transfer_buf + count + 8) << 8) | *(transfer_buf + count + 9))) {
-		gf_debug(ERR_LOG, "%s: raw data checksum check failed, cal[0x%x], recevied[0x%x]\n", __func__,
-				checksum, ((*(transfer_buf + count + 8) << 8) | *(transfer_buf + count + 9)));
-		retval = 0;
-	} else {
-		gf_debug(INFO_LOG, "%s: checksum check passed[0x%x], copy_to_user\n", __func__, checksum);
-		if (copy_to_user(buf, transfer_buf + 8, count)) {
-			gf_debug(ERR_LOG, "%s: Failed to copy gf_ioc_transfer from kernel to user\n", __func__);
-			retval = -EFAULT;
-		} else {
-			retval = count;
-		}
-	}
-
-	/* restore to low speed */
-	gf_spi_speed = 1 * 1000000;
-
-	kfree(transfer_buf);
-#endif
 #endif// SUPPORT_REE_SPI
 
 	FUNC_EXIT();
@@ -680,10 +544,6 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	uint32_t nav_input = 0;
 	uint32_t key_input = 0;
 #ifdef SUPPORT_REE_SPI
-#ifdef SUPPORT_REE_OSWEGO
-	struct gf_ioc_transfer ioc;
-	u8 *transfer_buf = NULL;
-#endif
 #endif
 	int retval = 0;
 	u8  buf    = 0;
@@ -698,7 +558,10 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	* IOC_DIR is from the user perspective, while access_ok is
 	* from the kernel perspective; so they look reversed.
 	*/
-	if (_IOC_DIR(cmd) & (_IOC_READ | _IOC_WRITE))
+	if (_IOC_DIR(cmd) & _IOC_READ)
+		retval = !access_ok((void __user *)arg, _IOC_SIZE(cmd));
+
+	if (retval == 0 && _IOC_DIR(cmd) & _IOC_WRITE)
 		retval = !access_ok((void __user *)arg, _IOC_SIZE(cmd));
 
 	if (retval)
@@ -735,15 +598,9 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		gf_dev->irq_count = 1;
 		gf_disable_irq(gf_dev);
 
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
 		/* register screen on/off callback */
 		gf_dev->notifier.notifier_call = gf_disp_notifier_callback;
 		mtk_disp_notifier_register("goodix_fp", &gf_dev->notifier);
-#elif IS_ENABLED(CONFIG_FB)
-		/* register screen on/off callback */
-		gf_dev->notifier.notifier_call = gf_fb_notifier_callback;
-		fb_register_client(&gf_dev->notifier);
-#endif
 
 		gf_dev->sig_count = 0;
 		gf_dev->system_status = 1;
@@ -772,11 +629,8 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			gf_dev->irq = 0;
 		}
 
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
-		mtk_disp_notifier_unregister(&gf_dev->notifier);
-#elif IS_ENABLED(CONFIG_FB)
-		fb_unregister_client(&gf_dev->notifier);
-#endif
+		if (gf_dev->notifier.notifier_call)
+			mtk_disp_notifier_unregister(&gf_dev->notifier);
 
 		gf_dev->system_status = 0;
 		gf_debug(INFO_LOG, "%s: gf exit finished ======\n", __func__);
@@ -973,50 +827,6 @@ static long gf_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		break;
 
 #ifdef SUPPORT_REE_SPI
-#ifdef SUPPORT_REE_OSWEGO
-	case GF_IOC_TRANSFER_CMD:
-		if (copy_from_user(&ioc, (struct gf_ioc_transfer *)arg, sizeof(struct gf_ioc_transfer))) {
-			gf_debug(ERR_LOG, "%s: Failed to copy gf_ioc_transfer from user to kernel\n", __func__);
-			retval = -EFAULT;
-			break;
-		}
-
-		if ((ioc.len > bufsiz) || (ioc.len == 0)) {
-			gf_debug(ERR_LOG, "%s: request transfer length larger than maximum buffer\n", __func__);
-			retval = -EINVAL;
-			break;
-		} else {
-			transfer_buf = kzalloc(ioc.len, GFP_KERNEL);
-			if (transfer_buf == NULL) {
-				gf_debug(ERR_LOG, "%s: failed to allocate transfer buffer\n", __func__);
-				retval = -EMSGSIZE;
-				break;
-			}
-		}
-
-		mutex_lock(&gf_dev->buf_lock);
-		if (ioc.cmd) {
-			/* spi write operation */
-			gf_debug(DEBUG_LOG, "%s: write data to 0x%x, len = 0x%x\n", __func__, ioc.addr, ioc.len);
-			if (copy_from_user(transfer_buf, ioc.buf, ioc.len)) {
-				gf_debug(ERR_LOG, "Failed to copy gf_ioc_transfer from user to kernel\n");
-				retval = -EFAULT;
-			} else {
-				gf_spi_write_bytes_ree(gf_dev, ioc.addr, ioc.len, transfer_buf);
-			}
-		} else {
-			/* spi read operation */
-			gf_debug(DEBUG_LOG, "%s: read data from 0x%x, len = 0x%x\n", __func__, ioc.addr, ioc.len);
-			gf_spi_read_bytes_ree(gf_dev, ioc.addr, ioc.len, transfer_buf);
-			if (copy_to_user(ioc.buf, transfer_buf, ioc.len)) {
-				gf_debug(ERR_LOG, "Failed to copy gf_ioc_transfer from kernel to user\n");
-				retval = -EFAULT;
-			}
-		}
-		kfree(transfer_buf);
-		mutex_unlock(&gf_dev->buf_lock);
-		break;
-#endif
 /*
 	case GF_IOC_TRANSFER_RAW_CMD:
 	    retval =gf_ioctl_transfer_raw_cmd(gf_dev,arg,bufsiz);
@@ -1050,10 +860,10 @@ static long gf_compat_ioctl(struct file *filp, unsigned int cmd, unsigned long a
 }
 #endif
 
-static unsigned int gf_poll(struct file *filp, struct poll_table_struct *wait)
+static __poll_t gf_poll(struct file *filp, struct poll_table_struct *wait)
 {
 	gf_debug(ERR_LOG, "Not support poll opertion in TEE version\n");
-	return -EFAULT;
+	return EPOLLERR;
 }
 
 
@@ -1064,7 +874,7 @@ static ssize_t gf_debug_show(struct device *dev,
 			struct device_attribute *attr, char *buf)
 {
 	//gf_debug(INFO_LOG, "%s: Show debug_level = 0x%x\n", __func__, g_debug_level);
-	return sprintf(buf, "vendor id 0x%x\n", g_vendor_id);
+	return sysfs_emit(buf, "vendor id 0x%x\n", g_vendor_id);
 }
 
 static ssize_t gf_debug_store(struct device *dev,
@@ -1098,15 +908,9 @@ static ssize_t gf_debug_store(struct device *dev,
 		gf_dev->irq_count = 1;
 		gf_disable_irq(gf_dev);
 
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
 		/* register screen on/off callback */
 		gf_dev->notifier.notifier_call = gf_disp_notifier_callback;
 		mtk_disp_notifier_register("goodix_fp", &gf_dev->notifier);
-#elif IS_ENABLED(CONFIG_FB)
-		/* register screen on/off callback */
-		gf_dev->notifier.notifier_call = gf_fb_notifier_callback;
-		fb_register_client(&gf_dev->notifier);
-#endif
 
 		gf_dev->sig_count = 0;
 
@@ -1120,7 +924,6 @@ static ssize_t gf_debug_store(struct device *dev,
 		gf_debug(INFO_LOG, "%s: parameter is -12, GPIO test===============\n", __func__);
 		gf_reset_gpio_cfg(gf_dev);
 
-#ifdef CONFIG_OF
 		if (flag == 0) {
 			pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_miso_pulllow);
 			gf_debug(INFO_LOG, "%s: set miso PIN to low\n", __func__);
@@ -1130,7 +933,6 @@ static ssize_t gf_debug_store(struct device *dev,
 			gf_debug(INFO_LOG, "%s: set miso PIN to high\n", __func__);
 			flag = 0;
 		}
-#endif
 
 	} else if (!strncmp(buf, "-13", 3)) {
 		gf_debug(INFO_LOG, "%s: parameter is -13, Vendor ID test --> 0x%x\n", __func__, g_vendor_id);
@@ -1188,374 +990,7 @@ static int gf_release(struct inode *inode, struct file *filp)
 }
 
 #ifdef SUPPORT_REE_SPI
-#ifdef SUPPORT_REE_OSWEGO
-static const char *oswego_m_sensor_type[] = {
-	"GF316M",
-	"GF318M",
-	"GF3118M",
-	"GF518M",
-	"GF5118M",
-	"GF516M",
-	"GF816M"
-};
 
-/* pull high miso, or change to SPI mode */
-static void gf_miso_gpio_cfg(struct gf_device *gf_dev, u8 pullhigh)
-{
-
-#ifdef CONFIG_OF
-	if (pullhigh)
-		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_miso_pullhigh);
-	else
-		pinctrl_select_state(gf_dev->pinctrl_gpios, gf_dev->pins_miso_spi);
-
-#endif
-}
-
-/* -------------------------------------------------------------------- */
-/* normal world SPI read/write function                 */
-/* -------------------------------------------------------------------- */
-
-int gf_spi_read_bytes_ree(struct gf_device *gf_dev, u16 addr, u32 data_len, u8 *rx_buf)
-{
-	struct spi_message msg;
-	struct spi_transfer *xfer = NULL;
-	u8 *tmp_buf = NULL;
-	u32 package, reminder, retry;
-
-	package = (data_len + 2) / 1024;
-	reminder = (data_len + 2) % 1024;
-
-	if ((package > 0) && (reminder != 0)) {
-		xfer = kzalloc(sizeof(*xfer) * 4, GFP_KERNEL);
-		retry = 1;
-	} else {
-		xfer = kzalloc(sizeof(*xfer) * 2, GFP_KERNEL);
-		retry = 0;
-	}
-	if (xfer == NULL) {
-		gf_debug(ERR_LOG, "%s, no memory for SPI transfer\n", __func__);
-		return -ENOMEM;
-	}
-
-	tmp_buf = gf_dev->spi_buffer;
-
-	spi_message_init(&msg);
-	*tmp_buf = 0xF0;
-	*(tmp_buf + 1) = (u8)((addr >> 8) & 0xFF);
-	*(tmp_buf + 2) = (u8)(addr & 0xFF);
-	xfer[0].tx_buf = tmp_buf;
-	xfer[0].len = 3;
-	xfer[0].speed_hz = gf_spi_speed;
-	xfer[0].delay.value = 5;
-	xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
-	spi_message_add_tail(&xfer[0], &msg);
-	spi_sync(gf_dev->spi, &msg);
-
-	spi_message_init(&msg);
-	/* memset((tmp_buf + 4), 0x00, data_len + 1); */
-	/* 4 bytes align */
-	*(tmp_buf + 4) = 0xF1;
-	xfer[1].tx_buf = tmp_buf + 4;
-	xfer[1].rx_buf = tmp_buf + 4;
-
-	if (retry)
-		xfer[1].len = package * 1024;
-	else
-		xfer[1].len = data_len + 1;
-
-	xfer[1].speed_hz = gf_spi_speed;
-	xfer[1].delay.value = 5;
-	xfer[1].delay.unit = SPI_DELAY_UNIT_USECS;
-	spi_message_add_tail(&xfer[1], &msg);
-	spi_sync(gf_dev->spi, &msg);
-
-	/* copy received data */
-	if (retry)
-		memcpy(rx_buf, (tmp_buf + 5), (package * 1024 - 1));
-	else
-		memcpy(rx_buf, (tmp_buf + 5), data_len);
-
-	/* send reminder SPI data */
-	if (retry) {
-		addr = addr + package * 1024 - 2;
-		spi_message_init(&msg);
-
-		*tmp_buf = 0xF0;
-		*(tmp_buf + 1) = (u8)((addr >> 8) & 0xFF);
-		*(tmp_buf + 2) = (u8)(addr & 0xFF);
-		xfer[2].tx_buf = tmp_buf;
-		xfer[2].len = 3;
-		xfer[2].speed_hz = gf_spi_speed;
-		xfer[2].delay.value = 5;
-		xfer[2].delay.unit = SPI_DELAY_UNIT_USECS;
-		spi_message_add_tail(&xfer[2], &msg);
-		spi_sync(gf_dev->spi, &msg);
-
-		spi_message_init(&msg);
-		*(tmp_buf + 4) = 0xF1;
-		xfer[3].tx_buf = tmp_buf + 4;
-		xfer[3].rx_buf = tmp_buf + 4;
-		xfer[3].len = reminder + 1;
-		xfer[3].speed_hz = gf_spi_speed;
-		xfer[3].delay.value = 5;
-		xfer[3].delay.unit = SPI_DELAY_UNIT_USECS;
-		spi_message_add_tail(&xfer[3], &msg);
-		spi_sync(gf_dev->spi, &msg);
-
-		memcpy((rx_buf + package * 1024 - 1), (tmp_buf + 6), (reminder - 1));
-	}
-
-	kfree(xfer);
-	if (xfer != NULL)
-		xfer = NULL;
-
-	return 0;
-}
-
-int gf_spi_write_bytes_ree(struct gf_device *gf_dev, u16 addr, u32 data_len, u8 *tx_buf)
-{
-	struct spi_message msg;
-	struct spi_transfer *xfer = NULL;
-	u8 *tmp_buf = NULL;
-	u32 package, reminder, retry;
-
-	package = (data_len + 3) / 1024;
-	reminder = (data_len + 3) % 1024;
-
-	if ((package > 0) && (reminder != 0)) {
-		xfer = kzalloc(sizeof(*xfer) * 2, GFP_KERNEL);
-		retry = 1;
-	} else {
-		xfer = kzalloc(sizeof(*xfer), GFP_KERNEL);
-		retry = 0;
-	}
-	if (xfer == NULL) {
-		gf_debug(ERR_LOG, "%s, no memory for SPI transfer\n", __func__);
-		return -ENOMEM;
-	}
-	tmp_buf = gf_dev->spi_buffer;
-
-	spi_message_init(&msg);
-	*tmp_buf = 0xF0;
-	*(tmp_buf + 1) = (u8)((addr >> 8) & 0xFF);
-	*(tmp_buf + 2) = (u8)(addr & 0xFF);
-	if (retry) {
-		memcpy(tmp_buf + 3, tx_buf, (package * 1024 - 3));
-		xfer[0].len = package * 1024;
-	} else {
-		memcpy(tmp_buf + 3, tx_buf, data_len);
-		xfer[0].len = data_len + 3;
-	}
-	xfer[0].tx_buf = tmp_buf;
-	xfer[0].speed_hz = gf_spi_speed;
-	xfer[0].delay.value = 5;
-	xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
-	spi_message_add_tail(&xfer[0], &msg);
-	spi_sync(gf_dev->spi, &msg);
-
-	if (retry) {
-		addr = addr + package * 1024 - 3;
-		spi_message_init(&msg);
-		*tmp_buf = 0xF0;
-		*(tmp_buf + 1) = (u8)((addr >> 8) & 0xFF);
-		*(tmp_buf + 2) = (u8)(addr & 0xFF);
-		memcpy(tmp_buf + 3, (tx_buf + package * 1024 - 3), reminder);
-		xfer[1].tx_buf = tmp_buf;
-		xfer[1].len = reminder + 3;
-		xfer[1].delay.value = 5;
-		xfer[1].delay.unit = SPI_DELAY_UNIT_USECS;
-		xfer[1].speed_hz = gf_spi_speed;
-		spi_message_add_tail(&xfer[1], &msg);
-		spi_sync(gf_dev->spi, &msg);
-	}
-
-	kfree(xfer);
-	if (xfer != NULL)
-		xfer = NULL;
-
-	return 0;
-}
-
-int gf_spi_read_byte_ree(struct gf_device *gf_dev, u16 addr, u8 *value)
-{
-	struct spi_message msg;
-	struct spi_transfer *xfer = NULL;
-
-	xfer = kzalloc(sizeof(*xfer) * 2, GFP_KERNEL);
-	if (xfer == NULL) {
-		gf_debug(ERR_LOG, "%s, no memory for SPI transfer\n", __func__);
-		return -ENOMEM;
-	}
-
-	spi_message_init(&msg);
-	*gf_dev->spi_buffer = 0xF0;
-	*(gf_dev->spi_buffer + 1) = (u8)((addr >> 8) & 0xFF);
-	*(gf_dev->spi_buffer + 2) = (u8)(addr & 0xFF);
-
-	xfer[0].tx_buf = gf_dev->spi_buffer;
-	xfer[0].len = 3;
-	xfer[0].speed_hz = gf_spi_speed;
-	xfer[0].delay.value = 5;
-	xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
-	spi_message_add_tail(&xfer[0], &msg);
-	spi_sync(gf_dev->spi, &msg);
-
-	spi_message_init(&msg);
-	/* 4 bytes align */
-	*(gf_dev->spi_buffer + 4) = 0xF1;
-	xfer[1].tx_buf = gf_dev->spi_buffer + 4;
-	xfer[1].rx_buf = gf_dev->spi_buffer + 4;
-	xfer[1].len = 2;
-	xfer[1].speed_hz = gf_spi_speed;
-	xfer[1].delay.value = 5;
-	xfer[1].delay.unit = SPI_DELAY_UNIT_USECS;
-	spi_message_add_tail(&xfer[1], &msg);
-	spi_sync(gf_dev->spi, &msg);
-
-	*value = *(gf_dev->spi_buffer + 5);
-
-	kfree(xfer);
-	if (xfer != NULL)
-		xfer = NULL;
-
-	return 0;
-}
-
-
-int gf_spi_write_byte_ree(struct gf_device *gf_dev, u16 addr, u8 value)
-{
-	struct spi_message msg;
-	struct spi_transfer *xfer = NULL;
-
-	xfer = kzalloc(sizeof(*xfer), GFP_KERNEL);
-	if (xfer == NULL) {
-		gf_debug(ERR_LOG, "%s, no memory for SPI transfer\n", __func__);
-		return -ENOMEM;
-	}
-
-	spi_message_init(&msg);
-	*gf_dev->spi_buffer = 0xF0;
-	*(gf_dev->spi_buffer + 1) = (u8)((addr >> 8) & 0xFF);
-	*(gf_dev->spi_buffer + 2) = (u8)(addr & 0xFF);
-	*(gf_dev->spi_buffer + 3) = value;
-
-	xfer[0].tx_buf = gf_dev->spi_buffer;
-	xfer[0].len = 3 + 1;
-	xfer[0].speed_hz = gf_spi_speed;
-	xfer[0].delay.value = 5;
-	xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
-	spi_message_add_tail(&xfer[0], &msg);
-	spi_sync(gf_dev->spi, &msg);
-
-	kfree(xfer);
-	if (xfer != NULL)
-		xfer = NULL;
-
-	return 0;
-}
-
-#endif
-
-#ifdef SUPPORT_REE_OSWEGO
-static int gf_check_9p_chip(struct gf_device *gf_dev)
-{
-	u32 time_out = 0;
-	u8 tmp_buf[5] = {0};
-
-	do {
-		/* read data start from offset 4 */
-		gf_spi_read_bytes_ree(gf_dev, 0x4220, 4, tmp_buf);
-		gf_debug(INFO_LOG, "%s, 9p chip version is 0x%x, 0x%x, 0x%x, 0x%x\n", __func__,
-				tmp_buf[0], tmp_buf[1], tmp_buf[2], tmp_buf[3]);
-
-		time_out++;
-		/* 9P MP chip version is 0x00900802*/
-		if ((0x00 == tmp_buf[3]) && (0x90 == tmp_buf[2]) && (0x08 == tmp_buf[1])) {
-			gf_debug(INFO_LOG, "%s, 9p chip version check pass, time_out=%d\n", __func__, time_out);
-			return 0;
-		}
-	} while (time_out < 200);
-
-	gf_debug(INFO_LOG, "%s, 9p chip version read failed, time_out=%d\n", __func__, time_out);
-	return -1;
-}
-
-static int gf_fw_upgrade_prepare(struct gf_device *gf_dev)
-{
-	u8 tmp_buf[5] = {0};
-
-	gf_spi_write_byte_ree(gf_dev, 0x5081, 0x00);
-	/* hold mcu and DSP first */
-	gf_spi_write_byte_ree(gf_dev, 0x4180, 0x0c);
-	gf_spi_read_bytes_ree(gf_dev, 0x4180, 1, tmp_buf);
-	if (tmp_buf[0] == 0x0c) {
-		/* 0. enable power supply for DSP and MCU */
-		gf_spi_write_byte_ree(gf_dev, 0x4010, 0x0);
-
-		/*1.Close watch-dog, clear cache enable(write 0 to 0x40B0)*/
-		gf_spi_write_byte_ree(gf_dev, 0x40B0, 0x00);
-		gf_spi_write_byte_ree(gf_dev, 0x404B, 0x00);
-	} else {
-		gf_debug(ERR_LOG, "%s, Reg = 0x%x, expect 0x0c\n", __func__, tmp_buf[4]);
-		return -1;
-	}
-
-	gf_debug(INFO_LOG, "%s, fw upgrade prepare finished\n", __func__);
-	return 0;
-}
-
-static int gf_init_flash_fw(struct gf_device *gf_dev)
-{
-	u8  tmp_buf[11];
-	int status = -EINVAL;
-
-	gf_spi_speed = 1 * 1000000;
-
-	/*check sensor is goodix, or not*/
-	status = gf_check_9p_chip(gf_dev);
-	if (status != 0) {
-		gf_debug(ERR_LOG, "%s, 9p chip version not detect\n", __func__);
-		return -ERR_NO_SENSOR;
-	}
-
-	mdelay(80);
-	memset(tmp_buf, 0x00, 11);
-	gf_spi_read_bytes_ree(gf_dev, 0x8000, 10, tmp_buf);
-	tmp_buf[6] = '\0';
-	gf_debug(INFO_LOG, "[%s], the product id is %s.\n", __func__, &tmp_buf[0]);
-	gf_debug(INFO_LOG, "[%s], the fw version is 0x%x, 0x%x, 0x%x.\n", __func__,
-		tmp_buf[7], tmp_buf[8], tmp_buf[9]);
-
-	if ((memcmp(&tmp_buf[0], "GFx16M", 6) != 0) && (memcmp(&tmp_buf[0], "GFx18M", 6) != 0)) {
-		gf_debug(ERR_LOG, "%s, fw version error, need upgrade, reset chip again\n", __func__);
-
-		gf_dev->need_update = 1;
-
-		/* reset sensor again */
-		gf_miso_gpio_cfg(gf_dev, 1);
-		gf_hw_reset(gf_dev, 0);
-		udelay(100);
-		gf_miso_gpio_cfg(gf_dev, 0);
-
-		memset(tmp_buf, 0x00, 11);
-		status = gf_check_9p_chip(gf_dev);
-		if (status != 0) {
-			gf_debug(ERR_LOG, "%s, 9p chip version not detect\n", __func__);
-			return -ERR_NO_SENSOR;
-		}
-		mdelay(10);
-
-		status = gf_fw_upgrade_prepare(gf_dev);
-		if (status != 0) {
-			gf_debug(ERR_LOG, "%s, fw upgrade prepare failed\n", __func__);
-			return -ERR_PREPARE_FAIL;
-		}
-		return -ERR_FW_DESTROY;
-	}
-	return 0;
-}
-#endif
 #endif //SUPPORT_REE_SPI
 
 
@@ -1602,6 +1037,7 @@ static int gf_spi_read_bytes(struct gf_device *gf_dev, u16 addr, u32 data_len, u
 
 	tmp_buf = gf_dev->spi_buffer;
 
+
 	spi_message_init(&msg);
 	*tmp_buf = 0xF0;
 	*(tmp_buf + 1) = (u8)((addr >> 8) & 0xFF);
@@ -1613,8 +1049,7 @@ static int gf_spi_read_bytes(struct gf_device *gf_dev, u16 addr, u32 data_len, u
 	gf_debug(INFO_LOG, "%s %d, now spi-clock:%d\n",
 		__func__, __LINE__, xfer[0].speed_hz);
 
-	xfer[0].delay.value = 5;
-	xfer[0].delay.unit = SPI_DELAY_UNIT_USECS;
+	GF_XFER_DELAY_US(&xfer[0], 5);
 	spi_message_add_tail(&xfer[0], &msg);
 	spi_sync(gf_dev->spi, &msg);
 
@@ -1631,8 +1066,7 @@ static int gf_spi_read_bytes(struct gf_device *gf_dev, u16 addr, u32 data_len, u
 		xfer[1].len = data_len + 1;
 
 	xfer[1].speed_hz = gf_spi_speed;
-	xfer[1].delay.value = 5;
-	xfer[1].delay.unit = SPI_DELAY_UNIT_USECS;
+	GF_XFER_DELAY_US(&xfer[1], 5);
 	spi_message_add_tail(&xfer[1], &msg);
 	spi_sync(gf_dev->spi, &msg);
 
@@ -1653,8 +1087,7 @@ static int gf_spi_read_bytes(struct gf_device *gf_dev, u16 addr, u32 data_len, u
 		xfer[2].tx_buf = tmp_buf;
 		xfer[2].len = 3;
 		xfer[2].speed_hz = gf_spi_speed;
-		xfer[2].delay.value = 5;
-		xfer[2].delay.unit = SPI_DELAY_UNIT_USECS;
+		GF_XFER_DELAY_US(&xfer[2], 5);
 		spi_message_add_tail(&xfer[2], &msg);
 		spi_sync(gf_dev->spi, &msg);
 
@@ -1664,8 +1097,7 @@ static int gf_spi_read_bytes(struct gf_device *gf_dev, u16 addr, u32 data_len, u
 		xfer[3].rx_buf = tmp_buf + 4;
 		xfer[3].len = reminder + 1;
 		xfer[3].speed_hz = gf_spi_speed;
-		xfer[3].delay.value = 5;
-		xfer[3].delay.unit = SPI_DELAY_UNIT_USECS;
+		GF_XFER_DELAY_US(&xfer[3], 5);
 		spi_message_add_tail(&xfer[3], &msg);
 		spi_sync(gf_dev->spi, &msg);
 
@@ -1687,11 +1119,7 @@ static void gf_remove(struct spi_device *spi);
 static struct spi_driver gf_spi_driver = {
 	.driver = {
 		.name = GF_DEV_NAME,
-		.bus = &spi_bus_type,
-		.owner = THIS_MODULE,
-#ifdef CONFIG_OF
 		.of_match_table = gf_of_match,
-#endif
 	},
 	.probe = gf_probe,
 	.remove = gf_remove,
@@ -1722,9 +1150,9 @@ static int gf_probe(struct spi_device *spi)
 	}
 
 	INIT_LIST_HEAD(&gf_dev->device_entry);
+	spin_lock_init(&gf_dev->spi_lock);
 	mutex_init(&gf_dev->buf_lock);
 	mutex_init(&gf_dev->release_lock);
-	spin_lock_init(&gf_dev->spi_lock);
 
 	gf_dev->device_count     = 0;
 	gf_dev->probe_finish     = 0;
@@ -1754,8 +1182,8 @@ static int gf_probe(struct spi_device *spi)
 
 	buck = regulator_get(NULL, "vldo28");
 	if (IS_ERR_OR_NULL(buck)) {
-		gf_debug(INFO_LOG, "regulator_get fail\n");
-		status = buck ? PTR_ERR(buck) : -ENODEV;
+		gf_debug(INFO_LOG, "regulator_get fail");
+		buck = NULL;
 		goto err_freqbuff;
 	}
 	status = regulator_set_voltage(buck, 2800000, 2800000);
@@ -1829,31 +1257,6 @@ static int gf_probe(struct spi_device *spi)
 		gf_debug(ERR_LOG, "[gf][goodix_test] %s, get chipid\n", __func__);
 	}
 #ifdef SUPPORT_REE_SPI
-#ifdef SUPPORT_REE_OSWEGO
-	{
-		int i = 0;
-		int sensor_num = 0;
-
-		sensor_num = sizeof(oswego_m_sensor_type) / sizeof(oswego_m_sensor_type[0]);
-		for (i = 0; i < sensor_num; i++) {
-			if (strncmp(CONFIG_GOODIX_SENSOR_TYPE, oswego_m_sensor_type[i],
-						strlen(oswego_m_sensor_type[i])) == 0) {
-				/* put miso high to select SPI transfer */
-				gf_miso_gpio_cfg(gf_dev, 1);
-				gf_hw_reset(gf_dev, 0);
-				udelay(100);
-				gf_miso_gpio_cfg(gf_dev, 0);
-
-				status = gf_init_flash_fw(gf_dev);
-				if (status == -ERR_NO_SENSOR) {
-					gf_debug(ERR_LOG, "%s, no goodix sensor.\n", __func__);
-					goto err_fw;
-				}
-				break;
-			}
-		}
-	}
-#endif
 #endif //SUPPORT_REE_SPI
 
 	/* create class */
@@ -1999,9 +1402,6 @@ err_devno:
 
 err_class:
 #ifdef SUPPORT_REE_SPI
-#ifdef SUPPORT_REE_OSWEGO
-err_fw:
-#endif
 #endif
 //err_readid:
 	pr_err("%s cannot find the sensor,now exit\n", __func__);
@@ -2028,10 +1428,9 @@ static void gf_remove(struct spi_device *spi)
 
 	FUNC_ENTRY();
 
-	if (!gf_dev) {
-		FUNC_EXIT();
+	/* no sensor found at probe: nothing was set up */
+	if (!gf_dev)
 		return;
-	}
 
 	wakeup_source_unregister(fp_wakelock);
 	/* make sure ops on existing fds can abort cleanly */
@@ -2041,11 +1440,8 @@ static void gf_remove(struct spi_device *spi)
 		gf_dev->irq = 0;
 	}
 
-#if IS_ENABLED(CONFIG_DRM_MEDIATEK_V2)
-	mtk_disp_notifier_unregister(&gf_dev->notifier);
-#elif IS_ENABLED(CONFIG_FB)
-	fb_unregister_client(&gf_dev->notifier);
-#endif
+	if (gf_dev->notifier.notifier_call)
+		mtk_disp_notifier_unregister(&gf_dev->notifier);
 
 	mutex_lock(&gf_dev->release_lock);
 	if (gf_dev->input == NULL) {
