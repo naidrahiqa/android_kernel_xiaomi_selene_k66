@@ -62,8 +62,14 @@ enum mb_result mailbox_receive_cmd(struct ccu_msg_t *task)
 	enum mb_result result;
 	MUINT32 rear;
 	MUINT32 front;
-
 	MUINT32 nextReadSlot;
+
+	/*
+	 * The CCU interrupt can fire before ccu_power() has set up the
+	 * mailbox, e.g. a stale interrupt right after probe.
+	 */
+	if (!_apmcu_mailbox)
+		return MAILBOX_QUEUE_EMPTY;
 
 	rear = _apmcu_mailbox->rear;
 	front = _apmcu_mailbox->front;
