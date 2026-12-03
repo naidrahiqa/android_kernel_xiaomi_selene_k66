@@ -201,23 +201,14 @@
 	};
 };
 
-/* NFC (selenes) */
+/*
+ * NFC (selenes): the nq-nci node comes from the stock dtbo (i2c3 in entry 0,
+ * i2c5 in entry 1), so only the bus is enabled here.
+ */
 &i2c3 {
 	status = "okay";
 	#address-cells = <1>;
 	#size-cells = <0>;
-
-	nxp@28 {
-		compatible = "nq-nci";
-		reg = <0x28>;
-		nq-irq = <&pio 9 0x00>;
-		interrupt-parent = <&pio>;
-		interrupts = <9 IRQ_TYPE_LEVEL_HIGH 9 0>;
-		nq-ven = <&pio 159 0x0>;
-		nq-firm = <&pio 17 0x0>;
-		nq-clkreq = <&pio 11 0x0>;
-		interrupt-names = "irq_nfc";
-	};
 };
 
 /* Fingerprint (Goodix / FPC) */
