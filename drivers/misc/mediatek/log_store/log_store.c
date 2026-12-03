@@ -1002,7 +1002,8 @@ int log_store_late_init(void)
 		return -1;
 	}
 	pr_notice("log store:sram_dram_buff addr 0x%llx, size 0x%x.\n",
-		sram_dram_buff->buf_addr, sram_dram_buff->buf_size);
+		(unsigned long long)sram_dram_buff->buf_addr,
+		sram_dram_buff->buf_size);
 
 	pbuff = remap_lowmem(sram_dram_buff->buf_addr,
 		sram_dram_buff->buf_size);
