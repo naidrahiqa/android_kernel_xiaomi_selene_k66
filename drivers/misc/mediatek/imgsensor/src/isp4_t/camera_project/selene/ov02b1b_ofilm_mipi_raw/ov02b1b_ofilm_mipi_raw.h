@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*****************************************************************************
  *
  * Filename:
@@ -159,9 +160,4 @@ extern int iBurstWriteReg(u8 *pData, u32 bytes, u16 i2cId);
 
 extern int iBurstWriteReg_multi(u8 *pData, u32 bytes, u16 i2cId,
 			u16 transfer_length, u16 timing);
-
-struct i2c_client;
-unsigned int ov02b1b_read_otp_info(struct i2c_client *client,
-				   unsigned int addr, unsigned char *data,
-				   unsigned int size);
 #endif
