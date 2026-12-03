@@ -1073,7 +1073,7 @@ void store_printk_buff(void)
 	if (!early_log_disable)
 		sram_dram_buff->flag |= BUFF_EARLY_PRINTK;
 	pr_notice("log_store printk_buff addr:0x%llx,sz:0x%x,buff-flag:0x%x.\n",
-		sram_dram_buff->klog_addr,
+		(unsigned long long)sram_dram_buff->klog_addr,
 		sram_dram_buff->klog_size,
 		sram_dram_buff->flag);
 	*/
@@ -1176,8 +1176,8 @@ int log_store_sram_init(void)
 
 	pr_notice("sig 0x%x flag 0x%x add 0x%llx size 0x%x offsize 0x%x point 0x%x\n",
 		sram_dram_buff->sig, sram_dram_buff->flag,
-		sram_dram_buff->buf_addr, sram_dram_buff->buf_size,
-		sram_dram_buff->buf_offsize, sram_dram_buff->buf_point);
+		(unsigned long long)sram_dram_buff->buf_addr,
+		sram_dram_buff->buf_size, sram_dram_buff->buf_offsize, sram_dram_buff->buf_point);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(log_store_sram_init);

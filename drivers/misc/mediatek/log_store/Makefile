@@ -13,4 +13,6 @@
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/aee/mrdump/
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/mtprof/
 
+# the LK of the supported devices (selene) writes the 32-bit sram header layout
+ccflags-y += -DLOG_STORE_LK32
 obj-$(CONFIG_MTK_DRAM_LOG_STORE) += log_store.o
