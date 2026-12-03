@@ -8786,6 +8786,38 @@ static void ISP_add_device_link(struct platform_device *pDev)
 /*******************************************************************************
  *
  ******************************************************************************/
+#ifndef EP_CODE_MARK_CMDQ
+static bool isp_mdp_cb_registered;
+
+/* Register the MDP/GCE callbacks once the MDP driver (which owns the cmdq
+ * group table) is ready. Returns 0 when registered, else the error from
+ * cmdqCoreRegisterCB().
+ */
+static int ISP_RegisterMdpCB(void)
+{
+	int ret;
+
+	if (isp_mdp_cb_registered)
+		return 0;
+
+	pr_info("register isp callback for MDP");
+	ret = cmdqCoreRegisterCB(mdp_get_group_isp(),
+		ISP_MDPClockOnCallback,
+		ISP_MDPDumpCallback,
+		ISP_MDPResetCallback,
+		ISP_MDPClockOffCallback);
+	if (ret)
+		return ret;
+	/* Register GCE callback for dumping ISP register */
+	pr_info("register isp callback for GCE");
+	// k69v1_64_k510 FIXME:
+	cmdqCoreRegisterDebugRegDumpCB(ISP_BeginGCECallback,
+		ISP_EndGCECallback);
+	isp_mdp_cb_registered = true;
+	return 0;
+}
+#endif
+
 static int ISP_probe(struct platform_device *pDev)
 {
 	int Ret = 0;
@@ -10053,18 +10085,12 @@ static int __init ISP_Init(void)
 	}
 
 #ifndef EP_CODE_MARK_CMDQ
-	/* Register ISP callback */
-	pr_info("register isp callback for MDP");
-	cmdqCoreRegisterCB(mdp_get_group_isp(),
-		ISP_MDPClockOnCallback,
-		ISP_MDPDumpCallback,
-		ISP_MDPResetCallback,
-		ISP_MDPClockOffCallback);
-	/* Register GCE callback for dumping ISP register */
-	pr_info("register isp callback for GCE");
-	// k69v1_64_k510 FIXME:
-	cmdqCoreRegisterDebugRegDumpCB(ISP_BeginGCECallback,
-		ISP_EndGCECallback);
+	/* Register ISP callbacks; a no-op if probe already did it. If MDP
+	 * is not up yet, probe defers and registers once it is.
+	 */
+	if (ISP_RegisterMdpCB())
+		pr_info("MDP not ready, isp callbacks registered at probe
+");
 #endif
 
 	/* m4u_enable_tf(M4U_PORT_CAM_IMGI, 0);*/
@@ -10104,15 +10130,18 @@ static void __exit ISP_Exit(void)
 	/*  */
 #ifndef EP_CODE_MARK_CMDQ
 	/* Unregister ISP callback */
-	cmdqCoreRegisterCB(mdp_get_group_isp(),
-			NULL,
-			NULL,
-			NULL,
-			NULL);
-	/* Un-Register GCE callback */
-	pr_info("Un-register isp callback for GCE");
-	// k69v1_64_k510 FIXME:
-	cmdqCoreRegisterDebugRegDumpCB(NULL, NULL);
+	if (isp_mdp_cb_registered) {
+		cmdqCoreRegisterCB(mdp_get_group_isp(),
+				NULL,
+				NULL,
+				NULL,
+				NULL);
+		/* Un-Register GCE callback */
+		pr_info("Un-register isp callback for GCE");
+		// k69v1_64_k510 FIXME:
+		cmdqCoreRegisterDebugRegDumpCB(NULL, NULL);
+		isp_mdp_cb_registered = false;
+	}
 #endif
 
 	for (i = ISP_IRQ_TYPE_INT_CAMSV_0_ST;
