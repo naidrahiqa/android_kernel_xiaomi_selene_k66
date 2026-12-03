@@ -56,10 +56,8 @@ static int32_t g_ccu_sensor_current_fps = -1;
 #define SENSOR_NAME_MAX_LEN 32
 static struct ccu_sensor_info
 	g_ccu_sensor_info[IMGSENSOR_SENSOR_IDX_MAX_NUM] = {{0} };
-#if (CCU_I2C_MTK)
 static char g_ccu_sensor_name
 	[IMGSENSOR_SENSOR_IDX_MAX_NUM][SENSOR_NAME_MAX_LEN];
-#endif
 
 struct ccu_mailbox_t *pMailBox[MAX_MAILBOX_NUM];
 static struct ccu_msg_t receivedCcuCmd;
@@ -1407,7 +1405,6 @@ int ccu_i2c_ctrl(unsigned char i2c_write_id, int transfer_len)
 	return 0;
 }
 
-#if (CCU_I2C_MTK)
 void ccu_set_sensor_info(int32_t sensorType,  struct ccu_sensor_info *info)
 {
 	if (sensorType == IMGSENSOR_SENSOR_IDX_NONE) {
@@ -1418,9 +1415,8 @@ void ccu_set_sensor_info(int32_t sensorType,  struct ccu_sensor_info *info)
 		g_ccu_sensor_info[sensorType].slave_addr  = info->slave_addr;
 		g_ccu_sensor_info[sensorType].i2c_id  = info->i2c_id;
 		if (info->sensor_name_string != NULL) {
-			memcpy(g_ccu_sensor_name[sensorType],
-			info->sensor_name_string,
-			strlen(info->sensor_name_string)+1);
+			strscpy(g_ccu_sensor_name[sensorType],
+				info->sensor_name_string, SENSOR_NAME_MAX_LEN);
 			g_ccu_sensor_info[sensorType].sensor_name_string =
 			g_ccu_sensor_name[sensorType];
 		}
@@ -1434,7 +1430,7 @@ void ccu_set_sensor_info(int32_t sensorType,  struct ccu_sensor_info *info)
 		LOG_DBG_MUST("ccu catch sensor i2c slave address fail!\n");
 	}
 }
-#endif
+EXPORT_SYMBOL_GPL(ccu_set_sensor_info);
 
 void ccu_get_sensor_i2c_info(struct ccu_i2c_info *sensor_info)
 {
