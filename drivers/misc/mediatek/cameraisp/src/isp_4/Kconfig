@@ -6,6 +6,17 @@ config MTK_CAMERA_ISP_RAW_SUPPORT_ISP4_T
 	  from the imgsensor.
 	  Disable if it is not supported or not wanted.
 
+config MTK_CAMERA_ISP_SKIP_VIR_CQCNT_CHECK
+	bool "Don't wait for the virtual CQ count before signalling SOF"
+	depends on MTK_CAMERA_ISP_RAW_SUPPORT_ISP4_T
+	help
+	  Newer ISP drivers only wake up start-of-frame waiters once the
+	  CQ count in hardware matches the virtual CQ count that userspace
+	  reports through ISP_SET_VIR_CQCNT. Older camera HALs never issue
+	  that ioctl, so they are never woken and get stuck.
+
+	  Say Y here if your camera HAL is affected by this change.
+
 config MTK_CAMERA_ISP_RAW_SUPPORT_ISP4_C
 	tristate "[ISP] Image Signal Processor - mt6765"
 	help
