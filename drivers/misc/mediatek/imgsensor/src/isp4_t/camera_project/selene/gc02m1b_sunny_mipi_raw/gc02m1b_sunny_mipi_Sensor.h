@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0 */
 /*****************************************************************************
  *
  * Filename:
@@ -131,10 +132,5 @@ extern void kdSetI2CSpeed(u16 i2cSpeed);
 extern int iBurstWriteReg(u8 *pData, u32 bytes, u16 i2cId);
 extern int iBurstWriteReg_multi(u8 *pData, u32 bytes, u16 i2cId, u16 transfer_length, u16 timing);
 extern int iWriteRegI2CTiming(u8 *a_pSendData, u16 a_sizeSendData, u16 i2cId, u16 timing);
-
-struct i2c_client;
-unsigned int gc02m1_read_otp_info(struct i2c_client *client,
-				  unsigned int addr, unsigned char *data,
-				  unsigned int size);
 
 #endif

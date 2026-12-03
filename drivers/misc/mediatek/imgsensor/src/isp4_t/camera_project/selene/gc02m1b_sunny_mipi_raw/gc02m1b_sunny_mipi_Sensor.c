@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0
  /*
  *
  * Filename:
@@ -26,7 +27,6 @@
 #include <linux/uaccess.h>
 #include <linux/fs.h>
 #include <linux/atomic.h>
-#include <linux/module.h>
 #include <linux/types.h>
 
 #include "kd_camera_typedef.h"
@@ -176,7 +176,7 @@ static struct imgsensor_struct imgsensor = {
 	.dummy_line = 0,
 	.current_fps = 300,
 	.autoflicker_en = KAL_FALSE,
-	.test_pattern = KAL_TRUE,
+	.test_pattern = KAL_FALSE,
 	.current_scenario_id = MSDK_SCENARIO_ID_CAMERA_PREVIEW,
 	.ihdr_en = 0,
 	.i2c_write_id = 0x6e,
@@ -834,7 +834,7 @@ static void gc02m1_read_otp(void)
 		write_cmos_sensor(0xf3, 0x34);
 		otp_info[i] = read_cmos_sensor(0x19);
 		otp_data[i] = otp_info[i];
-		LOG_INF("otp_info2[%d] = %x otp_data[%d] = %x\n", i, otp_info[i], i, otp_data[i]);
+		LOG_INF("otp_info2[%d] = %x otp_info[%d] = %x\n", i, otp_info[i], i, otp_data[i]);
 	}
 
 	write_cmos_sensor(0xf7, 0x00);
@@ -916,7 +916,7 @@ static kal_uint32 open(void)
 	imgsensor.dummy_pixel = 0;
 	imgsensor.dummy_line = 0;
 	imgsensor.ihdr_en = 0;
-	imgsensor.test_pattern = KAL_TRUE;
+	imgsensor.test_pattern = KAL_FALSE;
 	imgsensor.current_fps = imgsensor_info.pre.max_framerate;
 	spin_unlock(&imgsensor_drv_lock);
 
