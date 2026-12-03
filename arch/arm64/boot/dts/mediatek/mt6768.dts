@@ -4294,7 +4294,13 @@ transparent_hugepage=never";
 	dip1@15022000 {
 		compatible = "mediatek,dip1";
 		reg = <0 0x15022000 0 0x3000>;
-		interrupts = <GIC_SPI 270 IRQ_TYPE_LEVEL_LOW>;
+		interrupts = <GIC_SPI 270 IRQ_TYPE_LEVEL_LOW 0>;
+		/* Pass 2 DMA ports (larb2) */
+		iommus = <&iommu M4U_PORT_CAM_IMGI>,
+			 <&iommu M4U_PORT_CAM_IMG2O>,
+			 <&iommu M4U_PORT_CAM_IMG3O>,
+			 <&iommu M4U_PORT_CAM_VIPI>,
+			 <&iommu M4U_PORT_CAM_LCEI>;
 	};
 	fdvt@1502b000 {
 		compatible = "mediatek,fdvt";
@@ -4730,7 +4736,29 @@ transparent_hugepage=never";
 	cam1@1a003000 {
 		compatible = "mediatek,cam1";
 		reg = <0 0x1a003000 0 0x1000>;
-		interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_LOW>;
+		interrupts = <GIC_SPI 250 IRQ_TYPE_LEVEL_HIGH 0>;
+		/* Pass 1 DMA ports (larb3); the IOMMU allows one larb per device */
+		iommus = <&iommu M4U_PORT_CAM_IMGO>,
+			 <&iommu M4U_PORT_CAM_RRZO>,
+			 <&iommu M4U_PORT_CAM_AAO>,
+			 <&iommu M4U_PORT_CAM_AFO>,
+			 <&iommu M4U_PORT_CAM_LSCI0>,
+			 <&iommu M4U_PORT_CAM_LSCI1>,
+			 <&iommu M4U_PORT_CAM_PDO>,
+			 <&iommu M4U_PORT_CAM_BPCI>,
+			 <&iommu M4U_PORT_CAM_LCSO>,
+			 <&iommu M4U_PORT_CAM_RSSO_A>,
+			 <&iommu M4U_PORT_CAM_RSSO_B>,
+			 <&iommu M4U_PORT_CAM_UFEO>,
+			 <&iommu M4U_PORT_CAM_SOC0>,
+			 <&iommu M4U_PORT_CAM_SOC1>,
+			 <&iommu M4U_PORT_CAM_SOC2>,
+			 <&iommu M4U_PORT_CAM_CCUI>,
+			 <&iommu M4U_PORT_CAM_CCUO>,
+			 <&iommu M4U_PORT_CAM_CACI>,
+			 <&iommu M4U_PORT_CAM_RAWI_A>,
+			 <&iommu M4U_PORT_CAM_RAWI_B>,
+			 <&iommu M4U_PORT_CAM_CCUG>;
 	};
 
 	cam2@1a004000  {
