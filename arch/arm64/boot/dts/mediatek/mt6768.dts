@@ -3181,6 +3181,9 @@ transparent_hugepage=never";
 		clock-div = <1>;
 		mediatek,control-irq-sel;
 		mediatek,control-rs-stop;
+		/* camera bus shared with the CCU: the AP owns channel 1 */
+		ch-offset-i2c = <0x100>;
+		ch-offset-ccu = <0x200>;
 	};
 
 	i2c3: i2c@1100f000 {
@@ -3194,6 +3197,9 @@ transparent_hugepage=never";
 		clock-div = <1>;
 		mediatek,control-irq-sel;
 		mediatek,control-rs-stop;
+		/* camera bus shared with the CCU: the AP owns channel 1 */
+		ch-offset-i2c = <0x100>;
+		ch-offset-ccu = <0x200>;
 	};
 
 	i2c4: i2c@11011000 {
@@ -3207,6 +3213,9 @@ transparent_hugepage=never";
 		clock-div = <1>;
 		mediatek,control-irq-sel;
 		mediatek,control-rs-stop;
+		/* camera bus shared with the CCU: the AP owns channel 1 */
+		ch-offset-i2c = <0x100>;
+		ch-offset-ccu = <0x200>;
 	};
 
 	i2c5: i2c@11016000 {
