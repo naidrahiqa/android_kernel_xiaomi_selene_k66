@@ -5953,6 +5953,93 @@ EXIT:
 }
 
 /******************************************************************************
+ * ISP_REF_CNT_CTRL, ported from 4.19 l24 camera_isp.c ISP_REF_CNT_CTRL_FUNC
+ *****************************************************************************/
+static atomic_t g_imem_ref_cnt[ISP_REF_CNT_ID_MAX];
+
+static long ISP_REF_CNT_CTRL_Do(struct ISP_REF_CNT_CTRL_STRUCT *ref_cnt_ctrl)
+{
+	signed int Ret = 0;
+	signed int imem_ref_cnt = 0;
+
+	if (IspInfo.DebugMask & ISP_DBG_REF_CNT_CTRL)
+		pr_info("[rc]ctrl(%d),id(%d)",
+			ref_cnt_ctrl->ctrl, ref_cnt_ctrl->id);
+
+	if (ref_cnt_ctrl->id >= ISP_REF_CNT_ID_MAX) {
+		LOG_NOTICE("[rc]:id(%d) exceed", ref_cnt_ctrl->id);
+		return -EFAULT;
+	}
+
+	spin_lock(&(IspInfo.SpinLockIspRef));
+	switch (ref_cnt_ctrl->ctrl) {
+	case ISP_REF_CNT_GET:
+		break;
+	case ISP_REF_CNT_INC:
+		atomic_inc(&g_imem_ref_cnt[ref_cnt_ctrl->id]);
+		break;
+	case ISP_REF_CNT_DEC:
+	case ISP_REF_CNT_DEC_AND_RESET_P1_P2_IF_LAST_ONE:
+	case ISP_REF_CNT_DEC_AND_RESET_P1_IF_LAST_ONE:
+	case ISP_REF_CNT_DEC_AND_RESET_P2_IF_LAST_ONE:
+		atomic_dec(&g_imem_ref_cnt[ref_cnt_ctrl->id]);
+		break;
+	default:
+	case ISP_REF_CNT_MAX:
+		break;
+	}
+	imem_ref_cnt = (signed int)atomic_read(
+		&g_imem_ref_cnt[ref_cnt_ctrl->id]);
+
+	if (imem_ref_cnt == 0) {
+		/* No user left and ctrl is RESET_IF_LAST_ONE, do ISP reset. */
+		if (ref_cnt_ctrl->ctrl ==
+		    ISP_REF_CNT_DEC_AND_RESET_P1_P2_IF_LAST_ONE ||
+		    ref_cnt_ctrl->ctrl ==
+		    ISP_REF_CNT_DEC_AND_RESET_P1_IF_LAST_ONE) {
+			ISP_Reset(ISP_REG_SW_CTL_RST_CAM_P1);
+			pr_info("Reset P1\n");
+		}
+
+		if (ref_cnt_ctrl->ctrl ==
+		    ISP_REF_CNT_DEC_AND_RESET_P1_P2_IF_LAST_ONE ||
+		    ref_cnt_ctrl->ctrl ==
+		    ISP_REF_CNT_DEC_AND_RESET_P2_IF_LAST_ONE)
+			ISP_Reset(ISP_REG_SW_CTL_RST_CAM_P2);
+	}
+	spin_unlock(&(IspInfo.SpinLockIspRef));
+
+	if (IspInfo.DebugMask & ISP_DBG_REF_CNT_CTRL)
+		pr_info("[rc]ref_cnt(%d)", imem_ref_cnt);
+
+	if (ref_cnt_ctrl->data_ptr == NULL) {
+		LOG_NOTICE("NULL data_ptr");
+		return -EFAULT;
+	}
+	if (put_user(imem_ref_cnt, ref_cnt_ctrl->data_ptr) != 0) {
+		LOG_NOTICE("[rc][GET]:copy_to_user failed");
+		Ret = -EFAULT;
+	}
+	return Ret;
+}
+
+static long ISP_REF_CNT_CTRL_FUNC(unsigned long Param)
+{
+	struct ISP_REF_CNT_CTRL_STRUCT ref_cnt_ctrl;
+
+	if ((void __user *)Param == NULL) {
+		LOG_NOTICE("[rc]NULL Param");
+		return -EFAULT;
+	}
+	if (copy_from_user(&ref_cnt_ctrl, (void __user *)Param,
+			   sizeof(struct ISP_REF_CNT_CTRL_STRUCT)) != 0) {
+		LOG_NOTICE("[rc]copy_from_user failed");
+		return -EFAULT;
+	}
+	return ISP_REF_CNT_CTRL_Do(&ref_cnt_ctrl);
+}
+
+/******************************************************************************
  *
  *****************************************************************************/
 static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
@@ -6463,7 +6550,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 	}
 		break;
 	case ISP_REF_CNT_CTRL:
-		LOG_NOTICE("ISP_REF_CNT_CTRL is not supported\n");
+		Ret = ISP_REF_CNT_CTRL_FUNC(Param);
 		break;
 	case ISP_DUMP_ISR_LOG:
 		if (copy_from_user(DebugFlag, (void *)Param,
@@ -7549,8 +7636,19 @@ static long ISP_ioctl_compat(struct file *filp, unsigned int cmd,
 		return ret;
 	}
 	case COMPAT_ISP_REF_CNT_CTRL: {
-		pr_info("ISP_REF_CNT_CTRL is not supported.\n");
-		return ret;
+		struct compat_ISP_REF_CNT_CTRL_STRUCT data32;
+		struct ISP_REF_CNT_CTRL_STRUCT data;
+
+		if (copy_from_user(&data32, compat_ptr(arg),
+				   sizeof(data32)) != 0) {
+			pr_info("compat_get_isp_ref_cnt_ctrl error!!!\n");
+			return -EFAULT;
+		}
+		data.ctrl = data32.ctrl;
+		data.id = data32.id;
+		data.data_ptr = compat_ptr(data32.data_ptr);
+		/* data_ptr is only written through put_user(), nothing to copy back */
+		return ISP_REF_CNT_CTRL_Do(&data);
 	}
 	case COMPAT_ISP_DEBUG_FLAG: {
 		/* compat_ptr(arg) will convert the arg */
