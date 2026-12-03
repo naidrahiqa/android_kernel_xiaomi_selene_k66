@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Novatek NT36xxx SPI touchscreen driver (Redmi 10 / selene, ported from 4.19)
+#
+
+config TOUCHSCREEN_NT36XXX_SPI_SELENE
+	tristate "Novatek NT36xxx SPI touchscreen driver (selene, 4.19 behaviour)"
+	depends on SPI
+	select TOUCHSCREEN_TP_COMMON
+	help
+	  Say Y or M here for the Novatek NT36672C SPI touchscreen on the
+	  Redmi 10 (selene), ported from the 4.19 l24 driver. Uses the same
+	  compatible as NT36672C_SPI: enable only one of the two.
