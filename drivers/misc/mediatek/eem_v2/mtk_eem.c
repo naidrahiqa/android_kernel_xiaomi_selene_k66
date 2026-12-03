@@ -3442,6 +3442,7 @@ void eem_init01(void)
 	struct eem_det *det;
 	struct eem_ctrl *ctrl;
 	unsigned int out = 0, timeout = 0;
+	bool init01_failed = false;
 
 	FUNC_ENTER(FUNC_LV_LOCAL);
 
@@ -3534,10 +3535,17 @@ __func__, __LINE__, det->name, det->real_vboot, det->VBOOT);
 		udelay(100);
 		timeout++;
 
-		if (timeout % 300 == 0)
-			eem_error
-			("init01 wait time is %d, bankmask:0x%x[/0x%x]\n",
-			timeout, out, final_init01_flag);
+		/* give up after ~1s: no init01 interrupt means no HW result */
+		if (timeout >= 10000) {
+			eem_error("init01 timeout, bankmask:0x%x[/0x%x], skip\n",
+				out, final_init01_flag);
+			init01_failed = true;
+			break;
+		}
+	}
+	if (init01_failed) {
+		FUNC_EXIT(FUNC_LV_LOCAL);
+		return;
 	}
 
 #if ENABLE_LOO_G
