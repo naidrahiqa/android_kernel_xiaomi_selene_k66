@@ -2,7 +2,7 @@
 # Copyright (C) 2020 MediaTek Inc.
 
 MTK_PLATFORM := isp4_t
-MTK_SENSOR_PROJECT := selene
+MTK_SENSOR_PROJECT := $(subst $\",,$(CONFIG_MTK_SENSOR_PROJECT))
 COMMON_VERSION := v1
 IMGSENSOR_DRIVER_PATH  := $(DEVICE_MODULES_PATH)/drivers/misc/mediatek/imgsensor/src
 MTK_PLATFORM_KO := imgsensor_$(MTK_PLATFORM)
@@ -31,7 +31,11 @@ subdir-ccflags-y += \
 #For isp4_t ref only
 
 
-ifeq ($(CONFIG_CAMEREA_TB8786P2), m)
+# selene: per-project sensors/camera_hw live in camera_project/selene. Its
+# camera_hw has no isp4_t_ref power table, so keep that define out.
+ifeq ($(MTK_SENSOR_PROJECT),selene)
+subdir-ccflags-y += -DIMGSENSOR_PROJECT_SELENE
+else ifeq ($(CONFIG_CAMEREA_TB8786P2), m)
 subdir-ccflags-y += -DIMGSENSOR_TB8786P2
 else
 subdir-ccflags-y += -DIMGSENSOR_ISP4_T_REF

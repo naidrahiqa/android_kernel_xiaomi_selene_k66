@@ -564,8 +564,11 @@ static inline int EEPROM_set_write(void *pBuff)
 	}
 
 	if (pCmdInfo != NULL && g_lastDevID != pInfo->deviceID) {
-#ifdef CONFIG_TARGET_PRODUCT_SELENE
-		/* Depth camera OTP lives in sensor; disallow I2C EEPROM writes on other IDs */
+#ifdef IMGSENSOR_PROJECT_SELENE
+		/*
+		 * depth camera otp is in the sensor, the data cannot be read
+		 * because the i2c client registration fails, so disable it
+		 */
 		if (pInfo->deviceID != 8) {
 			kfree(pu1Params);
 			return -EFAULT;

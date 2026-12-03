@@ -162,6 +162,12 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 	struct IMGSENSOR_HW_SENSOR_POWER *psensor_pwr =
 	    &phw->sensor_pwr[sensor_idx];
 
+#ifdef IMGSENSOR_PROJECT_SELENE
+	/* selene: SUB2 DOVDD is shared with MAIN DOVDD and SUB/MAIN2 AVDD */
+	struct IMGSENSOR_HW_SENSOR_POWER *psensor_pwr_Mi =
+		&phw->sensor_pwr[IMGSENSOR_SENSOR_IDX_SUB2];
+#endif
+
 	struct IMGSENSOR_HW_POWER_SEQ    *ppwr_seq = ppower_sequence;
 	struct IMGSENSOR_HW_POWER_INFO   *ppwr_info;
 	struct IMGSENSOR_HW_DEVICE       *pdev;
@@ -206,11 +212,39 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 				    ppwr_info->pin_state_on);
 
 			mdelay(ppwr_info->pin_on_delay);
-#ifdef CONFIG_TARGET_PRODUCT_SELENE
-			if (imgsensor_selene_needs_sub2_dovdd(sensor_idx,
-							      ppwr_info->pin))
-				imgsensor_selene_set_sub2_dovdd(
-					phw, IMGSENSOR_HW_PIN_STATE_LEVEL_1800);
+
+#ifdef IMGSENSOR_PROJECT_SELENE
+			/*
+			 * 4.19 also walked ppwr_seq to the gc02m1b/ov02b1b entry
+			 * here, but the result was never used; only SUB2 DOVDD
+			 * is switched.
+			 */
+			if (sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN &&
+			    ppwr_info->pin == IMGSENSOR_HW_PIN_DOVDD) {
+				pdev = phw->pdev[
+					psensor_pwr_Mi->id[IMGSENSOR_HW_PIN_DOVDD]];
+
+				if (pdev->set != NULL)
+					pdev->set(
+					    pdev->pinstance,
+					    IMGSENSOR_SENSOR_IDX_SUB2,
+					    IMGSENSOR_HW_PIN_DOVDD,
+					    IMGSENSOR_HW_PIN_STATE_LEVEL_1800);
+			}
+
+			if ((sensor_idx == IMGSENSOR_SENSOR_IDX_SUB ||
+			     sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN2) &&
+			    ppwr_info->pin == IMGSENSOR_HW_PIN_AVDD) {
+				pdev = phw->pdev[
+					psensor_pwr_Mi->id[IMGSENSOR_HW_PIN_DOVDD]];
+
+				if (pdev->set != NULL)
+					pdev->set(
+					    pdev->pinstance,
+					    IMGSENSOR_SENSOR_IDX_SUB2,
+					    IMGSENSOR_HW_PIN_DOVDD,
+					    IMGSENSOR_HW_PIN_STATE_LEVEL_1800);
+			}
 #endif
 		}
 
@@ -234,12 +268,34 @@ static enum IMGSENSOR_RETURN imgsensor_hw_power_sequence(
 					    sensor_idx,
 					    ppwr_info->pin,
 					    ppwr_info->pin_state_off);
-#ifdef CONFIG_TARGET_PRODUCT_SELENE
-				if (imgsensor_selene_needs_sub2_dovdd(
-					    sensor_idx, ppwr_info->pin))
-					imgsensor_selene_set_sub2_dovdd(
-						phw,
-						IMGSENSOR_HW_PIN_STATE_LEVEL_0);
+
+#ifdef IMGSENSOR_PROJECT_SELENE
+				if (sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN &&
+				    ppwr_info->pin == IMGSENSOR_HW_PIN_DOVDD) {
+					pdev = phw->pdev[
+						psensor_pwr_Mi->id[IMGSENSOR_HW_PIN_DOVDD]];
+
+					if (pdev->set != NULL)
+						pdev->set(
+						    pdev->pinstance,
+						    IMGSENSOR_SENSOR_IDX_SUB2,
+						    IMGSENSOR_HW_PIN_DOVDD,
+						    IMGSENSOR_HW_PIN_STATE_LEVEL_0);
+				}
+
+				if ((sensor_idx == IMGSENSOR_SENSOR_IDX_SUB ||
+				     sensor_idx == IMGSENSOR_SENSOR_IDX_MAIN2) &&
+				    ppwr_info->pin == IMGSENSOR_HW_PIN_AVDD) {
+					pdev = phw->pdev[
+						psensor_pwr_Mi->id[IMGSENSOR_HW_PIN_DOVDD]];
+
+					if (pdev->set != NULL)
+						pdev->set(
+						    pdev->pinstance,
+						    IMGSENSOR_SENSOR_IDX_SUB2,
+						    IMGSENSOR_HW_PIN_DOVDD,
+						    IMGSENSOR_HW_PIN_STATE_LEVEL_0);
+				}
 #endif
 			}
 		}
