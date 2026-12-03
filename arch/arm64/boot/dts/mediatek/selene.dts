@@ -59,6 +59,22 @@
 		pinctrl-3 = <&flashlight_pins_sel_output1>;
 		pinctrl-4 = <&flashlight_pins_sel_output0>;
 		status = "okay";
+
+		/*
+		 * The 6.6 flashlight core has no mt6768 led191 entries in its
+		 * ID table, so describe the 4.19 ones here.
+		 */
+		channel@0 {
+			type = <0>;
+			ct = <0>;
+			part = <0>;
+		};
+
+		channel@1 {
+			type = <1>;
+			ct = <0>;
+			part = <0>;
+		};
 	};
 };
 
