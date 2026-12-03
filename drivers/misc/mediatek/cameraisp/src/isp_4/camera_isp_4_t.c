@@ -55,6 +55,7 @@
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-buf.h>
 #include <soc/mediatek/smi.h>
 
 /*for kernel log count*/
@@ -5953,6 +5954,283 @@ EXIT:
 }
 
 /******************************************************************************
+ * Keep-alive for the HAL's buffers (ISP_ION_IMPORT/FREE/FREE_BY_HWMODULE).
+ * Ported from 4.19 l24 camera_isp.c ENABLE_KEEP_ION_HANDLE. The ion handle
+ * becomes a dma_buf reference taken with dma_buf_get(fd).
+ *****************************************************************************/
+#define _ion_keep_max_   (64)
+static signed int G_WRDMA_IonCt[2][_dma_max_wr_ * _ion_keep_max_];
+static signed int G_WRDMA_IonFd[2][_dma_max_wr_ * _ion_keep_max_];
+static struct dma_buf *G_WRDMA_IonHnd[2][_dma_max_wr_ * _ion_keep_max_];
+/* protect G_WRDMA_IonHnd & G_WRDMA_IonFd */
+static spinlock_t SpinLock_IonHnd[2][_dma_max_wr_];
+
+struct T_ION_TBL {
+	signed int *pIonCt;
+	signed int *pIonFd;
+	struct dma_buf **pIonHnd;
+	spinlock_t *pLock;
+};
+
+/* only CAM_A and CAM_B keep buffers; other nodes have no table */
+static struct T_ION_TBL gION_TBL[ISP_DEV_NODE_NUM] = {
+	[ISP_CAM_A_IDX] = {(signed int *)G_WRDMA_IonCt[0],
+			   (signed int *)G_WRDMA_IonFd[0],
+			   (struct dma_buf **)G_WRDMA_IonHnd[0],
+			   (spinlock_t *)SpinLock_IonHnd[0]},
+	[ISP_CAM_B_IDX] = {(signed int *)G_WRDMA_IonCt[1],
+			   (signed int *)G_WRDMA_IonFd[1],
+			   (struct dma_buf **)G_WRDMA_IonHnd[1],
+			   (spinlock_t *)SpinLock_IonHnd[1]},
+};
+
+static struct dma_buf *ISP_ion_import_handle(int fd)
+{
+	struct dma_buf *handle;
+
+	if (fd == -1) {
+		LOG_NOTICE("invalid ion fd!\n");
+		return NULL;
+	}
+
+	handle = dma_buf_get(fd);
+	if (IS_ERR(handle)) {
+		LOG_NOTICE("import ion handle failed!\n");
+		return NULL;
+	}
+
+	if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+		pr_info("[ion_import_hd] Hd(0x%pK)\n", handle);
+	return handle;
+}
+
+static void ISP_ion_free_handle(struct dma_buf *handle)
+{
+	if (!handle)
+		return;
+
+	if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+		pr_info("[ion_free_hd] Hd(0x%pK)\n", handle);
+
+	dma_buf_put(handle);
+}
+
+static void ISP_ion_free_handle_by_module(unsigned int module)
+{
+	int i, j;
+	signed int nFd;
+	struct dma_buf *p_IonHnd;
+	struct T_ION_TBL *ptbl = &gION_TBL[module];
+
+	if (!ptbl->pIonFd)
+		return;
+
+	if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+		pr_info("[ion_free_hd_by_module]%d\n", module);
+
+	for (i = 0; i < _dma_max_wr_; i++) {
+		unsigned int jump = i * _ion_keep_max_;
+
+		for (j = 0; j < _ion_keep_max_; j++) {
+			spin_lock(&(ptbl->pLock[i]));
+			if (ptbl->pIonFd[jump + j] == 0) {
+				spin_unlock(&(ptbl->pLock[i]));
+				continue;
+			}
+			nFd = ptbl->pIonFd[jump + j];
+			p_IonHnd = ptbl->pIonHnd[jump + j];
+			ptbl->pIonFd[jump + j] = 0;
+			ptbl->pIonHnd[jump + j] = NULL;
+			ptbl->pIonCt[jump + j] = 0;
+			spin_unlock(&(ptbl->pLock[i]));
+			if (IspInfo.DebugMask & ISP_DBG_ION_CTRL) {
+				pr_info(
+					"ion_free: dev(%d)dma(%d)j(%d)fd(%d)Hnd(0x%pK)\n",
+					module, i, j, nFd, p_IonHnd);
+			}
+			/* can't be in spin_lock */
+			ISP_ion_free_handle(p_IonHnd);
+		}
+	}
+}
+
+/* common argument checks of ISP_ION_IMPORT/ISP_ION_FREE */
+static int ISP_ion_check_node(const char *tag,
+			      struct ISP_DEV_ION_NODE_STRUCT *IonNode,
+			      struct T_ION_TBL **pptbl)
+{
+	if (IonNode->devNode >= ISP_DEV_NODE_NUM) {
+		LOG_NOTICE(
+			"[%s]devNode should be smaller than ISP_DEV_NODE_NUM",
+			tag);
+		return -EFAULT;
+	}
+	*pptbl = &gION_TBL[IonNode->devNode];
+	if (!(*pptbl)->pIonFd) {
+		LOG_NOTICE("%s: devNode not support(%d)!\n", tag,
+			   IonNode->devNode);
+		return -EFAULT;
+	}
+	if ((int)IonNode->dmaPort < 0 || IonNode->dmaPort >= _dma_max_wr_) {
+		LOG_NOTICE("%s: dmaport error:%d(0~%d)\n", tag,
+			   IonNode->dmaPort, _dma_max_wr_);
+		return -EFAULT;
+	}
+	if (IonNode->memID <= 0) {
+		LOG_NOTICE("%s: dma(%d)invalid ion fd(%d)\n", tag,
+			   IonNode->dmaPort, IonNode->memID);
+		return -EFAULT;
+	}
+	return 0;
+}
+
+static long ISP_ion_import(unsigned long Param)
+{
+	struct ISP_DEV_ION_NODE_STRUCT IonNode;
+	struct T_ION_TBL *ptbl = NULL;
+	struct dma_buf *handle;
+	unsigned int jump;
+	int i, ret;
+
+	if (copy_from_user(&IonNode, (void *)Param, sizeof(IonNode)) != 0) {
+		LOG_NOTICE("[ion import]copy_from_user failed\n");
+		return -EFAULT;
+	}
+	ret = ISP_ion_check_node("ion_import", &IonNode, &ptbl);
+	if (ret)
+		return ret;
+	jump = IonNode.dmaPort * _ion_keep_max_;
+
+	spin_lock(&(ptbl->pLock[IonNode.dmaPort]));
+	/* check if memID is exist */
+	for (i = 0; i < _ion_keep_max_; i++) {
+		if (ptbl->pIonFd[jump + i] == IonNode.memID)
+			break;
+	}
+	if (i < _ion_keep_max_) {
+		/* User might allocate a big memory and divide it into many
+		 * buffers, the ion FD of these buffers is the same, so count
+		 * the users of this memory.
+		 */
+		ptbl->pIonCt[jump + i]++;
+		spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+		if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+			pr_info("ion_import: already exist: dev(%d)dma(%d)i(%d)fd(%d)Hnd(0x%pK)\n",
+				IonNode.devNode, IonNode.dmaPort, i,
+				IonNode.memID, ptbl->pIonHnd[jump + i]);
+		return 0;
+	}
+	spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+
+	handle = ISP_ion_import_handle(IonNode.memID);
+	if (!handle)
+		return -EFAULT;
+
+	spin_lock(&(ptbl->pLock[IonNode.dmaPort]));
+	for (i = 0; i < _ion_keep_max_; i++) {
+		if (ptbl->pIonFd[jump + i] == 0) {
+			ptbl->pIonFd[jump + i] = IonNode.memID;
+			ptbl->pIonHnd[jump + i] = handle;
+			ptbl->pIonCt[jump + i]++;
+			if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+				pr_info("ion_import: dev(%d)dma(%d)i(%d)fd(%d)Hnd(0x%pK)\n",
+					IonNode.devNode, IonNode.dmaPort, i,
+					IonNode.memID, handle);
+			break;
+		}
+	}
+	spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+
+	if (i == _ion_keep_max_) {
+		LOG_NOTICE("ion_import: dma(%d)no empty space in list(%d_%d)\n",
+			   IonNode.dmaPort, IonNode.memID, _ion_keep_max_);
+		/* can't be in spin_lock */
+		ISP_ion_free_handle(handle);
+		return -EFAULT;
+	}
+	return 0;
+}
+
+static long ISP_ion_free(unsigned long Param)
+{
+	struct ISP_DEV_ION_NODE_STRUCT IonNode;
+	struct T_ION_TBL *ptbl = NULL;
+	struct dma_buf *p_IonHnd;
+	unsigned int jump;
+	int i, ret;
+
+	if (copy_from_user(&IonNode, (void *)Param, sizeof(IonNode)) != 0) {
+		LOG_NOTICE("[ion free]copy_from_user failed\n");
+		return -EFAULT;
+	}
+	ret = ISP_ion_check_node("ion_free", &IonNode, &ptbl);
+	if (ret)
+		return ret;
+	jump = IonNode.dmaPort * _ion_keep_max_;
+
+	spin_lock(&(ptbl->pLock[IonNode.dmaPort]));
+	for (i = 0; i < _ion_keep_max_; i++) {
+		if (ptbl->pIonFd[jump + i] == IonNode.memID)
+			break;
+	}
+	if (i == _ion_keep_max_) {
+		spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+		LOG_NOTICE("ion_free: can't find ion: dev(%d)dma(%d)fd(%d) in list\n",
+			   IonNode.devNode, IonNode.dmaPort, IonNode.memID);
+		return -EFAULT;
+	}
+	/* other users of the same fd still hold it */
+	if (--ptbl->pIonCt[jump + i] > 0) {
+		spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+		if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+			pr_info("ion_free: user ct(%d): dev(%d)dma(%d)i(%d)fd(%d)\n",
+				ptbl->pIonCt[jump + i], IonNode.devNode,
+				IonNode.dmaPort, i, IonNode.memID);
+		return 0;
+	} else if (ptbl->pIonCt[jump + i] < 0) {
+		spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+		LOG_NOTICE("ion_free: free more than import (%d):dev(%d)dma(%d)i(%d)fd(%d)\n",
+			   ptbl->pIonCt[jump + i], IonNode.devNode,
+			   IonNode.dmaPort, i, IonNode.memID);
+		return -EFAULT;
+	}
+
+	if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
+		pr_info("ion_free: dev(%d)dma(%d)i(%d)fd(%d)Hnd(0x%pK)Ct(%d)\n",
+			IonNode.devNode, IonNode.dmaPort, i, IonNode.memID,
+			ptbl->pIonHnd[jump + i], ptbl->pIonCt[jump + i]);
+
+	p_IonHnd = ptbl->pIonHnd[jump + i];
+	ptbl->pIonFd[jump + i] = 0;
+	ptbl->pIonHnd[jump + i] = NULL;
+	spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+	/* can't be in spin_lock */
+	ISP_ion_free_handle(p_IonHnd);
+	return 0;
+}
+
+static long ISP_ion_free_by_hwmodule(unsigned long Param)
+{
+	unsigned int module;
+
+	if (copy_from_user(&module, (void *)Param, sizeof(unsigned int)) != 0) {
+		LOG_NOTICE("[ion free by module]copy_from_user failed\n");
+		return -EFAULT;
+	}
+	if (module >= ISP_DEV_NODE_NUM) {
+		LOG_NOTICE(
+			"[ISP_ION_FREE_BY_HWMODULE]module should be smaller than ISP_DEV_NODE_NUM");
+		return -EFAULT;
+	}
+	if (!gION_TBL[module].pIonFd) {
+		LOG_NOTICE("module error(%d)\n", module);
+		return -EFAULT;
+	}
+	ISP_ion_free_handle_by_module(module);
+	return 0;
+}
+
+/******************************************************************************
  * ISP_REF_CNT_CTRL, ported from 4.19 l24 camera_isp.c ISP_REF_CNT_CTRL_FUNC
  *****************************************************************************/
 static atomic_t g_imem_ref_cnt[ISP_REF_CNT_ID_MAX];
@@ -6551,6 +6829,15 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 		break;
 	case ISP_REF_CNT_CTRL:
 		Ret = ISP_REF_CNT_CTRL_FUNC(Param);
+		break;
+	case ISP_ION_IMPORT:
+		Ret = ISP_ion_import(Param);
+		break;
+	case ISP_ION_FREE:
+		Ret = ISP_ion_free(Param);
+		break;
+	case ISP_ION_FREE_BY_HWMODULE:
+		Ret = ISP_ion_free_by_hwmodule(Param);
 		break;
 	case ISP_DUMP_ISR_LOG:
 		if (copy_from_user(DebugFlag, (void *)Param,
@@ -8254,6 +8541,10 @@ static int ISP_release(
 	ISP_StopHW(ISP_CAM_B_IDX);
 	pr_info("End ISP_StopHW");
 
+	/* drop the dma_buf references kept for the HAL */
+	for (i = 0; i < ISP_DEV_NODE_NUM; i++)
+		ISP_ion_free_handle_by_module(i);
+
 	/*  */
 	/* pr_info("Before spm_enable_sodi()."); */
 	/* Enable sodi (Multi-Core Deep Idle). */
@@ -8666,6 +8957,12 @@ static int ISP_probe(struct platform_device *pDev)
 		spin_lock_init(&(SpinLock_P2FrameList));
 		spin_lock_init(&(SpinLockRegScen));
 		spin_lock_init(&(SpinLock_UserKey));
+		for (i = 0; i < ISP_DEV_NODE_NUM; i++) {
+			if (!gION_TBL[i].pIonFd)
+				continue;
+			for (n = 0; n < _dma_max_wr_; n++)
+				spin_lock_init(&(gION_TBL[i].pLock[n]));
+		}
 		/*CCF: Grab clock pointer (struct clk*) */
 
 		isp_clk.ISP_IMG_DIP =
@@ -12608,5 +12905,6 @@ static void ISP_BH_Workqueue(struct work_struct *pWork)
 late_initcall(ISP_Init);
 module_exit(ISP_Exit);
 MODULE_DESCRIPTION("Camera ISP driver");
+MODULE_IMPORT_NS(DMA_BUF);
 MODULE_AUTHOR("MM3");
 MODULE_LICENSE("GPL");
