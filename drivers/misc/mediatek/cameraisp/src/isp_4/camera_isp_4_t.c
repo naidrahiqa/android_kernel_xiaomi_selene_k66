@@ -8787,6 +8787,15 @@ static void ISP_add_device_link(struct platform_device *pDev)
  *
  ******************************************************************************/
 #ifndef EP_CODE_MARK_CMDQ
+int32_t ISP_MDPClockOnCallback(uint64_t engineFlag);
+int32_t ISP_MDPDumpCallback(uint64_t engineFlag, int level);
+int32_t ISP_MDPResetCallback(uint64_t engineFlag);
+int32_t ISP_MDPClockOffCallback(uint64_t engineFlag);
+int32_t ISP_BeginGCECallback(uint32_t taskID, uint32_t *regCount,
+		uint32_t **regAddress);
+int32_t ISP_EndGCECallback(uint32_t taskID, uint32_t regCount,
+		uint32_t *regValues);
+
 static bool isp_mdp_cb_registered;
 
 /* Register the MDP/GCE callbacks once the MDP driver (which owns the cmdq
@@ -8832,6 +8841,12 @@ static int ISP_probe(struct platform_device *pDev)
 #endif
 
 	pr_info("- E. ISP driver probe.\n");
+
+#ifndef EP_CODE_MARK_CMDQ
+	/* MDP driver sets up the cmdq group table; wait for it */
+	if (ISP_RegisterMdpCB())
+		return -EPROBE_DEFER;
+#endif
 
 	/* Get platform_device parameters */
 #if IS_ENABLED(CONFIG_OF)
@@ -10089,8 +10104,7 @@ static int __init ISP_Init(void)
 	 * is not up yet, probe defers and registers once it is.
 	 */
 	if (ISP_RegisterMdpCB())
-		pr_info("MDP not ready, isp callbacks registered at probe
-");
+		pr_info("MDP not ready, isp callbacks registered at probe\n");
 #endif
 
 	/* m4u_enable_tf(M4U_PORT_CAM_IMGI, 0);*/
