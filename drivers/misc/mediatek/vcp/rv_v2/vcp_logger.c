@@ -910,6 +910,12 @@ int vcp_logger_init(phys_addr_t start, phys_addr_t limit)
 {
 	int last_ofs;
 
+	/* no logger reserved memory (SoC without VCP): nothing to set up */
+	if (!start || !limit) {
+		pr_notice("[VCP]:%s() no logger memory\n", __func__);
+		return -1;
+	}
+
 	/*init wait queue*/
 	init_waitqueue_head(&vcp_A_logwait);
 	vcp_A_logger_wakeup_ap = 0;
