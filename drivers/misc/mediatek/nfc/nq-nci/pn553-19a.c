@@ -108,6 +108,15 @@ static struct notifier_block nfcc_notifier = {
 
 static unsigned int	disable_ctrl;
 
+/*
+ * Probe the chip on I2C before registering /dev/nq-nci, so boards without
+ * an NFC controller fail probe cleanly. Load with pn553_19a nfcc_hw_check_en=0
+ * to skip the check.
+ */
+static bool nfcc_hw_check_en = true;
+module_param(nfcc_hw_check_en, bool, 0444);
+MODULE_PARM_DESC(nfcc_hw_check_en, "Check that the NFCC answers on I2C before probing (default 1)");
+
 #define MAX_I2C_DUMP_SIZE 512
 
 /**
@@ -736,7 +745,6 @@ static const struct file_operations nfc_dev_fops = {
  * This function will block NFCC to enter FW download mode.
  */
 
-#if 0
 /* Check for availability of NQ_ NFC controller hardware */
 static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 {
@@ -983,10 +991,9 @@ done:
 	kfree(nci_reset_cmd);
 	kfree(nci_get_version_cmd);
 	kfree(nci_get_version_rsp);
-    debug(" ret=[%]\n", ret);
+    debug(" ret=[%d]\n", ret);
 	return ret;
 }
-#endif
 
 /*
  * Routine to enable clock.
@@ -1042,7 +1049,6 @@ static int nfc_parse_dt(struct device *dev, struct nqx_platform_data *pdata)
 	pdata->en_gpio = of_get_named_gpio(np, "nq-ven", 0);
 	if ((!gpio_is_valid(pdata->en_gpio)))
 		return -EINVAL;
-	disable_ctrl = pdata->en_gpio;
 
 	pdata->irq_gpio = of_get_named_gpio(np, "nq-irq", 0);
 	if ((!gpio_is_valid(pdata->irq_gpio)))
@@ -1267,6 +1273,24 @@ static int nqx_probe(struct i2c_client *client)
 	mutex_init(&nqx_dev->read_mutex);
 	spin_lock_init(&nqx_dev->irq_enabled_lock);
 
+	if (nfcc_hw_check_en) {
+		r = nfcc_hw_check(client, nqx_dev);
+		if (r) {
+			/* make sure the NFCC is not enabled */
+			gpio_set_value(platform_data->firm_gpio, 0);
+			usleep_range(10000, 10100);
+			gpio_set_value(platform_data->en_gpio, 0);
+			usleep_range(10000, 10100);
+			dev_err(&client->dev,
+				"%s: no NFCC answered (err = %d), not binding\n",
+				__func__, r);
+			mutex_destroy(&nqx_dev->read_mutex);
+			/* the GPIOs are devm-requested, nothing to free */
+			r = -ENODEV;
+			goto err_mem;
+		}
+	}
+
 	r = alloc_chrdev_region(&nqx_dev->devno, 0, DEV_COUNT, DEVICE_NAME);
 	if (r < 0) {
 		dev_err(&client->dev,
@@ -1339,6 +1363,7 @@ static int nqx_probe(struct i2c_client *client)
 		 */
 		goto err_request_hw_check_failed;
 	}
+	disable_ctrl = platform_data->en_gpio;
 
 #ifdef NFC_KERNEL_BU
 	r = nqx_clock_select(nqx_dev);
