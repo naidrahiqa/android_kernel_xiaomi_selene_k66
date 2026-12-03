@@ -174,10 +174,14 @@ static int __used parse_md_limit_table(struct device *dev)
 		pt_info_p = &md_pt_info[i];
 		ret = of_property_read_u32(np, pt_info_p->max_lv_name, &num);
 		if (ret < 0) {
+			/* num was not read: the default setting is complete */
 			ret = md_limit_default_setting(dev, i);
 			if (ret)
 				return ret;
-
+			if (!pt_info_p->max_lv)
+				continue;
+			num = pt_info_p->max_lv;
+			goto have_table;
 		} else if (num <= 0 || num > pt_info_p->max_lv) {
 			pt_info_p->max_lv = 0;
 			continue;
@@ -195,6 +199,7 @@ static int __used parse_md_limit_table(struct device *dev)
 			if (ret < 0)
 				pr_notice("%s: get lbat cpu limit fail %d\n", __func__, ret);
 		}
+have_table:
 		if (i == LBAT_POWER_THROTTLING) {
 			num = of_property_count_elems_of_size(np, "lbat-dedicate-volts",
 				sizeof(u32));
