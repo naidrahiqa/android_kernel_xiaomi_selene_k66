@@ -17,14 +17,18 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-direction.h>
 #include <linux/dma-heap.h>
+#include <linux/dma-mapping.h>
 #include <linux/fs.h>
 #include <linux/idr.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/sched.h>
+#include <linux/scatterlist.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+
+#include "mtk_ion_compat.h"
 
 /* ABI of the MediaTek 4.19 drivers/staging/android/uapi/mtk_ion/ion.h */
 
@@ -321,16 +325,161 @@ static struct ion_compat_heap ion_compat_heaps[] = {
 
 static DEFINE_MUTEX(ion_compat_heap_lock);
 
-struct ion_compat_handle {
-	struct dma_buf *dmabuf;
-	unsigned int refs;
-};
-
 struct ion_compat_client {
 	struct mutex lock;
 	struct idr handles;
 	char name[ION_MM_DBG_NAME_LEN];
 };
+
+struct ion_compat_handle {
+	struct dma_buf *dmabuf;
+	unsigned int refs;
+	/* Set by ION_MM_CONFIG_BUFFER/_GET_IOVA, -1 until then */
+	int module_id;
+	/*
+	 * IOVA mapping, created on the first GET_PHYS/GET_IOVA. Protected by
+	 * ion_compat_iova_lock. The mt6768 IOMMU is one domain, so an IOVA
+	 * mapped for the registered device is valid for every camera port.
+	 */
+	struct dma_buf_attachment *attach;
+	struct sg_table *sgt;
+	dma_addr_t iova;
+	struct list_head mapped;
+};
+
+/*
+ * Lock order: client->lock, then ion_compat_iova_lock. The device is
+ * registered by camera_mem, which depends on this module and not the other
+ * way round.
+ */
+static DEFINE_MUTEX(ion_compat_iova_lock);
+static LIST_HEAD(ion_compat_mapped);
+static struct device *ion_compat_iova_dev;
+static bool ion_compat_nodev_logged;
+
+/* Called with ion_compat_iova_lock held */
+static void ion_compat_unmap_locked(struct ion_compat_handle *handle)
+{
+	if (!handle->sgt)
+		return;
+
+	dma_buf_unmap_attachment_unlocked(handle->attach, handle->sgt,
+					  DMA_BIDIRECTIONAL);
+	dma_buf_detach(handle->dmabuf, handle->attach);
+	list_del(&handle->mapped);
+	handle->sgt = NULL;
+	handle->attach = NULL;
+	handle->iova = 0;
+}
+
+static void ion_compat_unmap(struct ion_compat_handle *handle)
+{
+	mutex_lock(&ion_compat_iova_lock);
+	ion_compat_unmap_locked(handle);
+	mutex_unlock(&ion_compat_iova_lock);
+}
+
+/*
+ * Register the device whose IOMMU domain the IOVAs of GET_PHYS/GET_IOVA come
+ * from, or NULL when it goes away. Mappings of the previous device are
+ * dropped.
+ */
+void mtk_ion_compat_set_iova_dev(struct device *dev)
+{
+	struct ion_compat_handle *handle, *tmp;
+
+	mutex_lock(&ion_compat_iova_lock);
+	if (dev != ion_compat_iova_dev) {
+		list_for_each_entry_safe(handle, tmp, &ion_compat_mapped, mapped)
+			ion_compat_unmap_locked(handle);
+	}
+	ion_compat_iova_dev = dev;
+	mutex_unlock(&ion_compat_iova_lock);
+}
+EXPORT_SYMBOL_GPL(mtk_ion_compat_set_iova_dev);
+
+/* Maps the buffer of a handle on first use. Called with client->lock held. */
+static int ion_compat_map_handle(struct ion_compat_handle *handle,
+				 dma_addr_t *iova, u64 *len)
+{
+	struct dma_buf_attachment *attach;
+	struct sg_table *sgt;
+	int ret = 0;
+
+	mutex_lock(&ion_compat_iova_lock);
+	if (!handle->sgt) {
+		if (!ion_compat_iova_dev) {
+			if (!ion_compat_nodev_logged) {
+				ion_compat_nodev_logged = true;
+				pr_err("no IOVA device registered, is camera_mem loaded?\n");
+			}
+			ret = -ENODEV;
+			goto out;
+		}
+
+		attach = dma_buf_attach(handle->dmabuf, ion_compat_iova_dev);
+		if (IS_ERR(attach)) {
+			ret = PTR_ERR(attach);
+			goto out;
+		}
+		attach->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
+
+		sgt = dma_buf_map_attachment_unlocked(attach, DMA_BIDIRECTIONAL);
+		if (IS_ERR(sgt)) {
+			ret = PTR_ERR(sgt);
+			dma_buf_detach(handle->dmabuf, attach);
+			goto out;
+		}
+		if (!sg_dma_address(sgt->sgl)) {
+			dma_buf_unmap_attachment_unlocked(attach, sgt,
+							  DMA_BIDIRECTIONAL);
+			dma_buf_detach(handle->dmabuf, attach);
+			ret = -ENOMEM;
+			goto out;
+		}
+
+		handle->attach = attach;
+		handle->sgt = sgt;
+		handle->iova = sg_dma_address(sgt->sgl);
+		list_add(&handle->mapped, &ion_compat_mapped);
+	}
+	*iova = handle->iova;
+	*len = handle->dmabuf->size;
+out:
+	mutex_unlock(&ion_compat_iova_lock);
+
+	return ret;
+}
+
+static int ion_compat_get_iova(struct ion_compat_client *client, int id,
+			       u64 *iova, u64 *len)
+{
+	struct ion_compat_handle *handle;
+	dma_addr_t addr = 0;
+	int ret = -EINVAL;
+
+	mutex_lock(&client->lock);
+	handle = idr_find(&client->handles, id);
+	if (handle)
+		ret = ion_compat_map_handle(handle, &addr, len);
+	mutex_unlock(&client->lock);
+	if (!ret)
+		*iova = addr;
+
+	return ret;
+}
+
+static void ion_compat_set_module(struct ion_compat_client *client, int id,
+				  int module_id)
+{
+	struct ion_compat_handle *handle;
+
+	mutex_lock(&client->lock);
+	handle = idr_find(&client->handles, id);
+	if (handle)
+		handle->module_id = module_id;
+	mutex_unlock(&client->lock);
+}
 
 static struct dma_heap *ion_compat_get_heap(struct ion_compat_heap *heap,
 					    bool cached)
@@ -396,6 +545,8 @@ static int ion_compat_add_handle(struct ion_compat_client *client,
 
 	handle->dmabuf = dmabuf;
 	handle->refs = 1;
+	handle->module_id = -1;
+	INIT_LIST_HEAD(&handle->mapped);
 
 	id = idr_alloc(&client->handles, handle, 1, 0, GFP_KERNEL);
 	if (id < 0)
@@ -468,6 +619,7 @@ static int ion_compat_free(struct ion_compat_client *client, int id)
 	if (handle && !--handle->refs) {
 		idr_remove(&client->handles, id);
 		dmabuf = handle->dmabuf;
+		ion_compat_unmap(handle);
 		kfree(handle);
 	}
 	mutex_unlock(&client->lock);
@@ -644,8 +796,22 @@ static int ion_compat_sys_cmd(struct ion_compat_client *client,
 		break;
 	case ION_SYS_SET_HANDLE_BACKTRACE:
 		return 0;
+	case ION_SYS_GET_PHYS: {
+		struct ion_sys_get_phys_param *p = &data.get_phys_param;
+		u64 iova, len;
+
+		/* There are no physical addresses here, the IOVA stands in. */
+		ret = ion_compat_get_iova(client, p->h.handle, &iova, &len);
+		if (ret) {
+			p->phy_addr = 0;
+			p->len = 0;
+			return ret;
+		}
+		p->phy_addr = iova;
+		p->len = len;
+		break;
+	}
 	default:
-		/* Physical addresses are only meaningful for secure buffers. */
 		pr_info_ratelimited("%s: unsupported system command %u\n",
 				    client->name, data.sys_cmd);
 		return -EINVAL;
@@ -668,6 +834,28 @@ static int ion_compat_mm_cmd(struct ion_compat_client *client,
 	switch (data.mm_cmd) {
 	case ION_MM_CONFIG_BUFFER:
 	case ION_MM_CONFIG_BUFFER_EXT:
+		/* The port is only recorded, the IOMMU is one domain. */
+		ion_compat_set_module(client, data.config_buffer_param.h.handle,
+				      data.config_buffer_param.module_id);
+		return 0;
+	case ION_MM_GET_IOVA:
+	case ION_MM_GET_IOVA_EXT: {
+		struct ion_mm_get_iova_param *p = &data.get_phys_param;
+		u64 iova, len;
+		int ret;
+
+		/* The same checks as 4.19 ion_mm_heap.c:2113 and :2150 */
+		if (!p->h.handle || p->module_id < 0)
+			return -EFAULT;
+
+		ion_compat_set_module(client, p->h.handle, p->module_id);
+		ret = ion_compat_get_iova(client, p->h.handle, &iova, &len);
+		if (ret)
+			return ret;
+		p->phy_addr = iova;
+		p->len = len;
+		break;
+	}
 	case ION_MM_SET_DEBUG_INFO:
 	case ION_MM_SET_SF_BUF_INFO:
 	case ION_MM_ACQ_CACHE_POOL:
@@ -840,6 +1028,7 @@ static int ion_compat_release(struct inode *inode, struct file *file)
 	int id;
 
 	idr_for_each_entry(&client->handles, handle, id) {
+		ion_compat_unmap(handle);
 		dma_buf_put(handle->dmabuf);
 		kfree(handle);
 	}
