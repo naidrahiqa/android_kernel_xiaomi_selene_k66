@@ -1949,6 +1949,10 @@ cmdq_sec_probe_mtee_end:
 #endif /* defined(CMDQ_SECURE_MTEE_SUPPORT) */
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!res) {
+		cmdq_err("no mem resource");
+		return -ENODEV;
+	}
 	cmdq->base_pa = res->start;
 	cmdq->base = devm_ioremap(&pdev->dev, res->start, resource_size(res));
 	if (IS_ERR(cmdq->base)) {

@@ -2299,6 +2299,10 @@ static int mmdvfs_v3_probe(struct platform_device *pdev)
 	larbnode = of_parse_phandle(pdev->dev.of_node, "mediatek,larbs", 0);
 	if (larbnode) {
 		larbdev = of_find_device_by_node(larbnode);
+		if (!larbdev) {
+			of_node_put(larbnode);
+			return -EPROBE_DEFER;
+		}
 		if (!device_link_add(mmdvfs_v3_dev, &larbdev->dev, dl_flags)) {
 			MMDVFS_ERR("add larbdev device link failed");
 			return -EINVAL;
