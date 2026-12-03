@@ -18,6 +18,7 @@
 #include <linux/iommu.h>
 #include <linux/sched.h>
 #include <linux/firmware.h>
+#include <linux/of.h>
 #include <crypto/hash.h>
 #include <crypto/akcipher.h>
 
@@ -993,10 +994,18 @@ int ccu_load_bin(struct ccu_device_s *device)
 		goto EXIT;
 	}
 
-	ret = ccu_cert_check(firmware_p);
-	if (ret < 0) {
-		LOG_ERR("cert check failed: %d\n", ret);
-		goto EXIT;
+	/*
+	 * Some devices that shipped with 4.19 have an unsigned lib3a.ccu: the
+	 * 4.19 driver did not check it.
+	 */
+	if (of_property_read_bool(device->dev->of_node, "mediatek,skip-fw-cert")) {
+		LOG_DBG_MUST("unsigned firmware, certificate not checked\n");
+	} else {
+		ret = ccu_cert_check(firmware_p);
+		if (ret < 0) {
+			LOG_ERR("cert check failed: %d\n", ret);
+			goto EXIT;
+		}
 	}
 
 	ret = ccu_load_segments(firmware_p);
