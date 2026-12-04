@@ -115,16 +115,53 @@ endif
 #==========================================================================
 # MTEE Multiple Chunk Devices & Geniezone Peer Driver
 #==========================================================================
+# mtee_ops.c uses KREE_SHAREDMEM_PARAM and KREE_AppendSecureMultichunkmem
+# unguarded; only its <kree/*.h> includes sit behind CONFIG_MTK_GZ_KREE. It can
+# only be compiled when that config is on.
+# mtee_devices.c calls get_mtee_peer_ops(), which mtee_ops.c defines, so the two
+# objects have to move together.
+# 4.19 keeps exactly this shape:
+#     ifneq ($(filter y m,$(CONFIG_MTK_PROT_MEM_SUPPORT) \
+#                     $(CONFIG_MTK_MTEE_MULTI_CHUNK_SUPPORT) \
+#                     $(CONFIG_MTK_SVP_ON_MTEE_SUPPORT)),)
+#         trusted_mem-y += mtee_devices.o
+#         ccflags-y += -DMTEE_DEVICES_SUPPORT
+#     endif
+#     ifneq ($(filter y m,$(CONFIG_MTK_GZ_KREE)),)
+#         trusted_mem-y += mtee_impl/mtee_ops.o
+#         trusted_mem-y += mtee_impl/mtee_invoke.o
+#     endif
+# This tree listed all of them unconditionally, which only worked while GZ_KREE
+# was always enabled. selene (following 4.19 dieD) disables GZ_KREE and has no
+# PROT_MEM/MTEE_MULTI_CHUNK/SVP_ON_MTEE, so nothing from this block is built.
+ifneq ($(filter y m,$(CONFIG_MTK_PROT_MEM_SUPPORT) \
+		$(CONFIG_MTK_MTEE_MULTI_CHUNK_SUPPORT) \
+		$(CONFIG_MTK_SVP_ON_MTEE_SUPPORT)),)
 trusted_mem-y += mtee_devices.o
+ccflags-y += -DMTEE_DEVICES_SUPPORT
+endif
+
+ifneq ($(filter y m,$(CONFIG_MTK_GZ_KREE)),)
 trusted_mem-y += mtee_impl/mtee_ops.o
 trusted_mem-y += mtee_impl/mtee_invoke.o
+endif
+
+# tmem_carveout_heap.c is 6.6-only (absent from the 4.19 tree) and pulls in
+# <linux/arm_ffa.h>; it belongs to the FF-A path, so gate it on ARM_FFA_TRANSPORT.
+ifneq ($(filter y m,$(CONFIG_ARM_FFA_TRANSPORT)),)
 trusted_mem-y += mtee_impl/tmem_carveout_heap.o
-ccflags-y += -DMTEE_DEVICES_SUPPORT
+endif
 
 ifneq ($(filter y m,$(CONFIG_ARM_FFA_TRANSPORT)),)
+ifneq ($(filter y m,$(CONFIG_MTK_PROT_MEM_SUPPORT) \
+		$(CONFIG_MTK_MTEE_MULTI_CHUNK_SUPPORT) \
+		$(CONFIG_MTK_SVP_ON_MTEE_SUPPORT)),)
 tmem_ffa-y += mtee_devices.o
+endif
+ifneq ($(filter y m,$(CONFIG_MTK_GZ_KREE)),)
 tmem_ffa-y += mtee_impl/mtee_ops.o
 tmem_ffa-y += mtee_impl/mtee_invoke.o
+endif
 tmem_ffa-y += mtee_impl/tmem_ffa.o
 endif
 endif # !CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM
