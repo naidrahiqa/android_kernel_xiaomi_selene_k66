@@ -146,11 +146,19 @@ trusted_mem-y += mtee_impl/mtee_ops.o
 trusted_mem-y += mtee_impl/mtee_invoke.o
 endif
 
-# tmem_carveout_heap.c is 6.6-only (absent from the 4.19 tree) and pulls in
-# <linux/arm_ffa.h>; it belongs to the FF-A path, so gate it on ARM_FFA_TRANSPORT.
-ifneq ($(filter y m,$(CONFIG_ARM_FFA_TRANSPORT)),)
+# tmem_carveout_heap.c is 6.6-only (absent from the 4.19 tree) and is the
+# NON-FF-A fallback, not part of the FF-A path: it provides stub definitions of
+# tmem_register_ffa_module, tmem_{ffa,carveout}_region/page/carveout_{alloc,
+# create,destroy,...} that just log "Not Support FF-A" and return 0. The real
+# implementations live in mtee_impl/tmem_ffa.c, which is only linked into the
+# separate tmem_ffa.ko. Upstream adds this object unconditionally, and it must
+# stay that way: mtee_ops.o is built whenever GZ_KREE is on and calls
+# tmem_ffa_region_alloc/tmem_carveout_create, so dropping these stubs leaves
+# trusted_mem.ko with undefined symbols at modpost time:
+#   ERROR: modpost: "tmem_carveout_create" [trusted_mem.ko] undefined!
+# Gating it on CONFIG_ARM_FFA_TRANSPORT was inverted: FFA=m made it build only
+# in the configuration that does not need the fallback.
 trusted_mem-y += mtee_impl/tmem_carveout_heap.o
-endif
 
 ifneq ($(filter y m,$(CONFIG_ARM_FFA_TRANSPORT)),)
 ifneq ($(filter y m,$(CONFIG_MTK_PROT_MEM_SUPPORT) \
