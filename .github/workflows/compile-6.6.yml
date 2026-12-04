@@ -23,6 +23,26 @@ jobs:
           git clone --depth=1 -b android15-6.6 \
             https://gitlab.com/mt6768-dev/kernel-6.6.git kernel-6.6
 
+      - name: Enable the device-modules built-in hook in the base tree
+        run: |
+          set -e
+          # CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y only selects a build path; the
+          # device-module tree is linked into vmlinux only if the GKI base pulls
+          # in Makefile.ext from drivers/Makefile. The android15-6.6 base does
+          # not ship that include, which makes ALLOW_BUILTIN a silent no-op.
+          # Both vendor images that actually run on this device with a newer
+          # kernel ship zero .ko, so the drivers have to be built in.
+          #
+          # Idempotent: only append when the include is absent.
+          DM=kernel-6.6/drivers/Makefile
+          if ! grep -q 'KCONFIG_EXT_PREFIX}Makefile.ext' "$DM"; then
+            printf '\ninclude $(srctree)/$(KCONFIG_EXT_PREFIX)Makefile.ext\n' >> "$DM"
+            echo "appended Makefile.ext include to $DM"
+          else
+            echo "Makefile.ext include already present"
+          fi
+          tail -4 "$DM"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -208,6 +228,39 @@ jobs:
             INSTALL_MOD_PATH="${GITHUB_WORKSPACE}/staging" \
             INSTALL_MOD_STRIP=1 \
             modules_install 2>&1 | tee logs/base_modules_install.log
+
+          # Gate: with DEVICE_MODULES_ALLOW_BUILTIN=y the device drivers must end
+          # up inside vmlinux, and vendor_dlkm must NOT be the delivery path this
+          # device relies on (it has no such partition; the 4.19 vendors ship
+          # zero .ko). If the Makefile.ext hook silently failed, the drivers are
+          # simply absent and the build would otherwise look green.
+          if grep -q '^CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y' out/.config; then
+            echo "=== built-in build: checking device drivers are in vmlinux ==="
+            if [ ! -f out/System.map ]; then
+              echo "FAIL: ALLOW_BUILTIN=y but out/System.map missing"; exit 1
+            fi
+            # These are real init entry points of device modules that must now be
+            # linked into vmlinux:
+            #   mtk_sysirq_module_init  drivers/irqchip/irq-mtk-sysirq.c
+            #   accdet_soc_init         sound/soc/codecs/mt6358-accdet.c
+            # If the Makefile.ext hook did not run, these are absent and the
+            # build would otherwise look green while shipping a kernel with no
+            # interrupt controller / no headset path.
+            missing=0
+            for sym in mtk_sysirq_module_init accdet_soc_init; do
+              if grep -q " $sym\$" out/System.map; then
+                echo "  ok: $sym in vmlinux"
+              else
+                echo "  FAIL: $sym not in System.map"
+                missing=1
+              fi
+            done
+            [ "$missing" -eq 0 ] || { echo "built-in gate failed"; exit 1; }
+            echo "built-in driver symbols present"
+            echo "remaining .ko built: $(find out -name '*.ko' | wc -l)"
+          else
+            echo "modular build: ALLOW_BUILTIN not set, skipping built-in gate"
+          fi
 
           make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
