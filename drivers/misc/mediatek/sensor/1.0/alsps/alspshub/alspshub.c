@@ -676,6 +676,11 @@ static int als_flush(void)
 	return sensor_flush_to_hub(ID_LIGHT);
 }
 
+static int als_set_lcm_info(int lcm_info)
+{
+	return sensor_set_cmd_to_hub(ID_LIGHT, CUST_ACTION_LCM_INFO, &lcm_info);
+}
+
 static int als_set_cali(uint8_t *data, uint8_t count)
 {
 	int32_t *buf = (int32_t *)data;
@@ -935,6 +940,7 @@ static int alspshub_probe(struct platform_device *pdev)
 	als_ctl.batch = als_batch;
 	als_ctl.flush = als_flush;
 	als_ctl.set_cali = als_set_cali;
+	als_ctl.set_lcm_info = als_set_lcm_info;
 	als_ctl.rgbw_enable = rgbw_enable;
 	als_ctl.rgbw_batch = rgbw_batch;
 	als_ctl.rgbw_flush = rgbw_flush;

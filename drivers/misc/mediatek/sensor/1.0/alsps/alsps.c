@@ -5,6 +5,9 @@
 
 #define pr_fmt(fmt) "<ALS/PS> " fmt
 
+#include <linux/of.h>
+#include <linux/string.h>
+
 #include "inc/alsps.h"
 #include "inc/aal_control.h"
 #ifdef CONFIG_TARGET_PRODUCT_SELENE
@@ -991,6 +994,78 @@ int ps_report_interrupt_data(int value)
 }
 /*----------------------------------------------------------------------------*/
 EXPORT_SYMBOL_GPL(ps_report_interrupt_data);
+/*
+ * Xiaomi devices tell the sensor hub which panel the light sensor sits
+ * behind, so it applies the matching coefficients. The bootloader passes
+ * the panel as LCM_name= on the command line; the sensor HAL writes
+ * screen_info to send it.
+ */
+static const struct {
+	const char *lcm;
+	bool prefix;
+	int screen_info;
+} alsps_lcm_table[] = {
+	{ "ft8719", true, 2 },
+	{ "nt36672", true, 1 },
+	{ "dsi_panel_k19a_36_02_0a_dsc_vdo_lcm_drv", false, 3 },
+	{ "dsi_panel_k19a_43_02_0b_dsc_vdo_lcm_drv", false, 4 },
+};
+
+static int alsps_screen_info(void)
+{
+	struct device_node *chosen;
+	const char *bootargs, *p;
+	size_t len;
+	int i;
+
+	chosen = of_find_node_by_path("/chosen");
+	if (!chosen)
+		return 0;
+	if (of_property_read_string(chosen, "bootargs", &bootargs)) {
+		of_node_put(chosen);
+		return 0;
+	}
+	p = strstr(bootargs, "LCM_name=");
+	if (p) {
+		p += strlen("LCM_name=");
+		len = strcspn(p, " ");
+		for (i = 0; i < ARRAY_SIZE(alsps_lcm_table); i++) {
+			size_t n = strlen(alsps_lcm_table[i].lcm);
+
+			if (alsps_lcm_table[i].prefix ? !strncmp(p, alsps_lcm_table[i].lcm, n) :
+			    (len == n && !strncmp(p, alsps_lcm_table[i].lcm, n))) {
+				of_node_put(chosen);
+				return alsps_lcm_table[i].screen_info;
+			}
+		}
+	}
+	of_node_put(chosen);
+	return 0;
+}
+
+static ssize_t screen_info_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", alsps_screen_info());
+}
+
+static ssize_t screen_info_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct alsps_context *cxt = alsps_context_obj;
+	int err = 0;
+
+	mutex_lock(&cxt->alsps_op_mutex);
+	if (cxt->als_ctl.set_lcm_info)
+		err = cxt->als_ctl.set_lcm_info(alsps_screen_info());
+	mutex_unlock(&cxt->alsps_op_mutex);
+	if (err < 0)
+		pr_err("als set lcm info err %d\n", err);
+
+	return count;
+}
+
+DEVICE_ATTR_RW(screen_info);
 DEVICE_ATTR_RW(alsactive);
 DEVICE_ATTR_RW(alsbatch);
 DEVICE_ATTR_RW(alsflush);
@@ -1008,6 +1083,7 @@ static struct attribute *als_attributes[] = {
 	&dev_attr_alsflush.attr,
 	&dev_attr_alsdevnum.attr,
 	&dev_attr_alscali.attr,
+	&dev_attr_screen_info.attr,
 	NULL
 };
 
@@ -1160,6 +1236,7 @@ int als_register_control_path(struct als_control_path *ctl)
 	cxt->als_ctl.batch = ctl->batch;
 	cxt->als_ctl.flush = ctl->flush;
 	cxt->als_ctl.set_cali = ctl->set_cali;
+	cxt->als_ctl.set_lcm_info = ctl->set_lcm_info;
 	cxt->als_ctl.rgbw_enable = ctl->rgbw_enable;
 	cxt->als_ctl.rgbw_batch = ctl->rgbw_batch;
 	cxt->als_ctl.rgbw_flush = ctl->rgbw_flush;
