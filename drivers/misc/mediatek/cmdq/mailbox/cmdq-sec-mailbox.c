@@ -863,9 +863,9 @@ static s32 cmdq_sec_session_init(struct cmdq_sec_context *context)
 				if (err)
 					break;
 			}
-		}
+		} else
 #endif
-		else {
+		{
 			if (!context->pkvm_iwc_msg ||
 				!context->pkvm_iwc_ex1 || !context->pkvm_iwc_ex2) {
 				err = cmdq_sec_pkvm_allocate_wsm(&context->pkvm,
@@ -1051,10 +1051,13 @@ static s32 cmdq_sec_session_send(struct cmdq_sec_context *context,
 	else {
 		if (!is_pkvm_enabled())
 			iwc_msg = (struct iwcCmdqMessage_t *)context->mtee_iwc_msg;
-#endif
 		else
 			iwc_msg = (struct iwcCmdqMessage_t *)context->pkvm_iwc_msg;
 	}
+#else
+	else
+		iwc_msg = (struct iwcCmdqMessage_t *)context->pkvm_iwc_msg;
+#endif
 
 	if (iwc_msg == NULL) {
 		cmdq_err("Skip with mtee %d because iwc_msg is NULL.", mtee);
