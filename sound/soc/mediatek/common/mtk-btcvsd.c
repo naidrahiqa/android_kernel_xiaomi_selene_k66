@@ -613,6 +613,10 @@ static irqreturn_t mtk_btcvsd_snd_irq_handler(int irq_id, void *dev)
 
 	bt->write_tx = 0;
 
+	/* IRQ can fire before probe has mapped the registers */
+	if (!bt->bt_reg_ctl)
+		return IRQ_HANDLED;
+
 	if (bt->bypass_bt_access)
 		goto irq_handler_exit;
 
@@ -1522,14 +1526,6 @@ static int mtk_btcvsd_snd_probe(struct platform_device *pdev)
 		return irq_id < 0 ? irq_id : -ENXIO;
 	}
 
-	ret = devm_request_irq(dev, irq_id, mtk_btcvsd_snd_irq_handler,
-			       IRQF_TRIGGER_NONE, "BTCVSD_ISR_Handle",
-			       (void *)btcvsd);
-	if (ret) {
-		dev_err(dev, "could not request_irq for BTCVSD_ISR_Handle\n");
-		return ret;
-	}
-
 	btcvsd->irq_id = irq_id;
 
 	/* iomap */
@@ -1610,6 +1606,15 @@ static int mtk_btcvsd_snd_probe(struct platform_device *pdev)
 	mtk_btcvsd_snd_set_state(btcvsd, btcvsd->tx, BT_SCO_STATE_IDLE);
 	mtk_btcvsd_snd_set_state(btcvsd, btcvsd->rx, BT_SCO_STATE_IDLE);
 
+	/* request the irq last: the handler uses bt_reg_ctl and friends */
+	ret = devm_request_irq(dev, irq_id, mtk_btcvsd_snd_irq_handler,
+			       IRQF_TRIGGER_NONE, "BTCVSD_ISR_Handle",
+			       (void *)btcvsd);
+	if (ret) {
+		dev_err(dev, "could not request_irq for BTCVSD_ISR_Handle\n");
+		return ret;
+	}
+
 	return devm_snd_soc_register_component(dev, &mtk_btcvsd_snd_platform,
 					       NULL, 0);
 }
@@ -1618,6 +1623,8 @@ static int mtk_btcvsd_snd_remove(struct platform_device *pdev)
 {
 	struct mtk_btcvsd_snd *btcvsd = dev_get_drvdata(&pdev->dev);
 
+	disable_irq(btcvsd->irq_id);
+	btcvsd->bt_reg_ctl = NULL;
 	iounmap(btcvsd->bt_pkv_base);
 	iounmap(btcvsd->bt_sram_bank2_base);
 	return 0;
