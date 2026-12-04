@@ -32,15 +32,29 @@ ifneq ($(filter y m,$(CONFIG_TRUSTONIC_TEE_SUPPORT)),)
 include $(DEVICE_MODULES_PATH)/drivers/tee/gud/Makefile.include
 endif
 
-ifneq ($(filter y m,$(CONFIG_MTK_GZ_TZ_SYSTEM)),)
+# The secure-cmdq exports (cmdq_sec_*, from cmdq-sec-helper.o) are used
+# unguarded by mtk_disp_sec and mtk-vcu, so they must always be built. They do
+# not need KREE headers.
+#
+# cmdq_sec_mtee.o is the only object here that needs real KREE types, and
+# kree/mem.h defines them only when MTK_IN_HOUSE_TEE_SUPPORT or
+# MTK_ENABLE_GENIEZONE is enabled. Building it under just GZ_TZ_SYSTEM produced
+# "unknown type name 'KREE_SHAREDMEM_PARAM'". 4.19 gates the same object on
+# MTK_ENABLE_GENIEZONE && MTK_CAM_GENIEZONE_SUPPORT, or on SVP_ON_MTEE; selene
+# has none of those, so it stays out. The MTEE command hooks (and the
+# CMDQ_SECURE_MTEE_SUPPORT define they need) are only enabled when the KREE
+# types actually exist.
+ifneq ($(filter y m,$(CONFIG_MTK_CMDQ_MBOX_EXT)),)
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/geniezone/public
-ccflags-y += -DCMDQ_SECURE_MTEE_SUPPORT
-
 ccflags-y += -DCMDQ_SECURE_SUPPORT
 obj-$(CONFIG_MTK_CMDQ_MBOX_EXT) += cmdq-sec-drv.o
-cmdq-sec-drv-y := cmdq_sec_mtee.o cmdq_sec_pkvm.o cmdq-sec-mailbox.o cmdq-sec-helper.o
-
+cmdq-sec-drv-y := cmdq_sec_pkvm.o cmdq-sec-mailbox.o cmdq-sec-helper.o
 ccflags-y += -DCMDQ_SECURE_CPR_SUPPORT
+
+ifneq ($(filter y m,$(CONFIG_MTK_ENABLE_GENIEZONE)),)
+ccflags-y += -DCMDQ_SECURE_MTEE_SUPPORT
+cmdq-sec-drv-y += cmdq_sec_mtee.o
+endif
 endif
 
 ccflags-y += -DCMDQ_DCACHE_INVAL

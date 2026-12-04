@@ -720,8 +720,21 @@ static int ree_service_threads(uint32_t cmd, uint32_t ree_cpu)
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_TEE)
-/* teec weak functions are used when teec function are unavailable. */
+#if IS_ENABLED(CONFIG_TRUSTONIC_TEE_SUPPORT)
+/* teec weak functions are used when teec function are unavailable.
+ *
+ * These were guarded by CONFIG_TEE, but they type their arguments with
+ * struct teec_context / teec_session / teec_uuid / teec_operation, which only
+ * the Trustonic header (MobiCoreDriver/public/GP/tee_client_api.h) defines.
+ * The Microtrust header selected by CONFIG_MICROTRUST_TEE_SUPPORT does not
+ * define those structs at all -- it only provides the upper-case
+ * TEEC_InitializeContext/TEEC_OpenSession API used further down in this file.
+ * With CONFIG_TEE=y and trustonic off, the parameters therefore became
+ * function-local types and clang rejects the declaration (-Wvisibility).
+ *
+ * Nothing in this tree calls the lower-case teec_* helpers, so they are only
+ * meaningful when the Trustonic headers are actually present.
+ */
 __weak u32 teec_initialize_context(const char *name, struct teec_context *context)
 {
 	(void)name;
