@@ -367,6 +367,9 @@ enum CUST_ACTION {
 	CUST_ACTION_SHOW_ALSVAL,
 	CUST_ACTION_SET_FACTORY,
 	CUST_ACTION_GET_SENSOR_INFO,
+	/* Xiaomi additions, in the order the selene SCP firmware expects */
+	CUST_ACTION_LCM_INFO,
+	CUST_ACTION_SEC_PCAL,
 };
 
 struct SCP_SENSOR_HUB_CUST {
@@ -458,6 +461,12 @@ enum {
 	USE_IN_FACTORY_MODE
 };
 
+/* panel type, so the SCP picks the matching light sensor coefficients */
+struct SCP_SENSOR_HUB_LCM_INFO {
+	enum CUST_ACTION action;
+	int lcm_info;
+};
+
 struct SCP_SENSOR_HUB_SET_CUST_REQ {
 	uint8_t sensorType;
 	uint8_t action;
@@ -477,6 +486,7 @@ struct SCP_SENSOR_HUB_SET_CUST_REQ {
 		struct SCP_SENSOR_HUB_SHOW_ALSVAL showAlsval;
 		struct SCP_SENSOR_HUB_SET_FACTORY setFactory;
 		struct scp_sensor_hub_get_sensor_info getInfo;
+		struct SCP_SENSOR_HUB_LCM_INFO lcm_info;
 	};
 };
 

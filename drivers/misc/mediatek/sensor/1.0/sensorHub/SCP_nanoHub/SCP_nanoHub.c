@@ -1829,6 +1829,12 @@ int sensor_set_cmd_to_hub(uint8_t sensorType,
 			len = offsetof(struct SCP_SENSOR_HUB_SET_CUST_REQ,
 				custData) + sizeof(req.set_cust_req.getInfo);
 			break;
+		case CUST_ACTION_LCM_INFO:
+			req.set_cust_req.lcm_info.action = CUST_ACTION_LCM_INFO;
+			req.set_cust_req.lcm_info.lcm_info = *((int *)data);
+			len = offsetof(struct SCP_SENSOR_HUB_SET_CUST_REQ,
+				custData) + sizeof(req.set_cust_req.lcm_info);
+			break;
 		default:
 			return -1;
 		}
