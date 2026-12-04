@@ -34,9 +34,14 @@ jobs:
           # kernel ship zero .ko, so the drivers have to be built in.
           #
           # Idempotent: only append when the include is absent.
+          # Use an absolute path, NOT $(srctree)/$(KCONFIG_EXT_PREFIX): kbuild
+          # resolves an absolute KCONFIG_EXT_PREFIX fine for Kconfig, but
+          # "$(srctree)/<absolute>" concatenates into a bogus doubled path
+          # (reproduced locally: "<base>//home/.../Makefile.ext") and the build
+          # dies with "No rule to make target ...Makefile.ext".
           DM=kernel-6.6/drivers/Makefile
-          if ! grep -q 'KCONFIG_EXT_PREFIX}Makefile.ext' "$DM"; then
-            printf '\ninclude $(srctree)/$(KCONFIG_EXT_PREFIX)Makefile.ext\n' >> "$DM"
+          if ! grep -q 'kernel_device_modules-6.6/Makefile.ext' "$DM"; then
+            printf '\ninclude %s/Makefile.ext\n' "${GITHUB_WORKSPACE}/kernel_device_modules-6.6" >> "$DM"
             echo "appended Makefile.ext include to $DM"
           else
             echo "Makefile.ext include already present"
