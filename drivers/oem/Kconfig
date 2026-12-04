@@ -1,6 +1,14 @@
 config MATCH_XIAOMI
 	tristate "Xiaomi Specific Patches on kernel"
 
+config MATCH_XIAOMI_SELENE
+	bool "Xiaomi Redmi 10 / Prime (selene) specific patches"
+	depends on MATCH_XIAOMI
+	select TARGET_PRODUCT_SELENE
+	default n
+	help
+	  Enable kernel patches specific to selene (K19A).
+
 config TARGET_PRODUCT_SELENE
 	bool "Xiaomi Redmi 10 / selene product support"
 	depends on MATCH_XIAOMI
