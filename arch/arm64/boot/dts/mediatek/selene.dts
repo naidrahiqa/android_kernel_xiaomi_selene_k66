@@ -945,7 +945,9 @@
 	};
 
 	/*
-	 * Board NTC next to the charger (the t5 zone): AP auxadc channel 4.
+	 * Backlight NTC (zone backlight_therm, proc backlight_therm_ntc), AP auxadc
+	 * channel 4, as in 4.19. The charger temperature is the separate
+	 * mtktscharger zone, not this one.
 	 * The 4.19 mtk_ts_blk_ntc driver finds it by this exact node name.
 	 */
 	blk_thermal: blk_thermal {
