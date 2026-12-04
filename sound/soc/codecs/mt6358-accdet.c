@@ -2082,6 +2082,9 @@ int mt6358_accdet_init(struct snd_soc_component *component,
 {
 	int ret;
 
+	if (!accdet)
+		return -EPROBE_DEFER;
+
 	/* Enable Headset and 4 Buttons Jack detection */
 	ret = snd_soc_card_jack_new(card,
 				    "Headset Jack",
@@ -2106,6 +2109,11 @@ int mt6358_accdet_init(struct snd_soc_component *component,
 }
 EXPORT_SYMBOL_GPL(mt6358_accdet_init);
 
+static void mt6358_accdet_clear_global(void *unused)
+{
+	accdet = NULL;
+}
+
 static int mt6358_accdet_probe(struct platform_device *pdev)
 {
 
@@ -2123,6 +2131,12 @@ static int mt6358_accdet_probe(struct platform_device *pdev)
 	accdet = devm_kzalloc(&pdev->dev, sizeof(*accdet), GFP_KERNEL);
 	if (!accdet)
 		return -ENOMEM;
+
+	/* do not leave a stale global behind if probe fails or the device goes */
+	ret = devm_add_action_or_reset(&pdev->dev, mt6358_accdet_clear_global,
+				       NULL);
+	if (ret)
+		return ret;
 
 	accdet->data = (struct accdet_priv *)of_id->data;
 	accdet->pdev = pdev;
