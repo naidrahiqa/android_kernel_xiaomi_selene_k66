@@ -102,10 +102,19 @@ jobs:
       - name: Build base kernel-6.6 (Image + modules + symvers)
         run: |
           set -o pipefail
+          # DEVICE_MODULES_PATH and DEVCIE_MODULES_INCLUDE are required here too.
+          # In built-in mode Makefile.ext is evaluated inside this make, and it
+          # emits -I$(DEVICE_MODULES_PATH)/include and
+          # -I$(srctree)/$(src)/include for every device-module subdir. Without
+          # these variables those become "-I/include" / "-I/drivers/..." and the
+          # build dies on headers such as <soc/mediatek/emi.h>.
+          # (DEVCIE_MODULES_INCLUDE is a typo upstream, kept intentionally.)
           make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
+            DEVICE_MODULES_PATH="${GITHUB_WORKSPACE}/kernel_device_modules-6.6" \
             DEVICE_MODULES_REL_DIR=../kernel_device_modules-6.6 \
+            DEVCIE_MODULES_INCLUDE="-I${GITHUB_WORKSPACE}/kernel_device_modules-6.6/include" \
             KALLSYMS_EXTRA_PASS=1 \
             -j"$(nproc)" Image modules 2>&1 | tee logs/base_build.log
 
