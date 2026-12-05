@@ -215,8 +215,6 @@
 #define OV13850_SENSOR_ID                       0xD850
 #define OV12A10_SENSOR_ID                       0x1241
 #define OV13870_SENSOR_ID                       0x013870
-#define OV13850_SENSOR_ID                       0xD850
-#define OV13855_SENSOR_ID                       0xD855
 #define OV16885_SENSOR_ID                       0x16885
 #define OV13855MAIN2_SENSOR_ID                  0xD856
 #define OV12830_SENSOR_ID                       0xC830
@@ -410,7 +408,6 @@
 #define SIM120C_SENSOR_ID                       0x0012
 #define SID130B_SENSOR_ID                       0x001b
 #define SIC110A_SENSOR_ID                       0x000D
-#define SIV120B_SENSOR_ID                       0x0012
 /*PAS (PixArt Image)*/
 #define PAS105_SENSOR_ID                        0x0065
 #define PAS302_SENSOR_ID                        0x0064
@@ -452,7 +449,6 @@
 #define GC02M1_MACRO_AAC_SENSOR_INDIA_ID        0x02e3
 #define GC02M1_MACRO_SY_SENSOR_ID               0x02e1
 #define GC02M1_MACRO_SY_SENSOR_INDIA_ID         0x02e4
-#define GC08A3_SENSOR_ID                        0x08a3
 #define MAX96712MIPI_SENSOR_ID  0x52
 #define MAX96712ISXMIPI_SENSOR_ID  0x54
 #define MAX96712AMIPI_SENSOR_ID   0xA4
@@ -531,7 +527,6 @@
 #define SENSOR_DRVNAME_OV16825_MIPI_RAW         "ov16825_mipi_raw"
 #define SENSOR_DRVNAME_OV13855_MIPI_RAW         "ov13855_mipi_raw"
 #define SENSOR_DRVNAME_OV13870_MIPI_RAW         "ov13870_mipi_raw"
-#define SENSOR_DRVNAME_OV13855_MIPI_RAW         "ov13855_mipi_raw"
 #define SENSOR_DRVNAME_OV13855MAIN2_MIPI_RAW    "ov13855main2_mipi_raw"
 #define SENSOR_DRVNAME_OV13850_MIPI_RAW         "ov13850_mipi_raw"
 #define SENSOR_DRVNAME_OV12A10_MIPI_RAW         "ov12a10_mipi_raw"
@@ -698,8 +693,6 @@
 #define SENSOR_DRVNAME_OV8856_MIPI_RAW_5MP      "ov8856_mipi_raw_5mp"
 #define SENSOR_DRVNAME_S5KGD1SP_MIPI_RAW        "s5kgd1sp_mipi_raw"
 #define SENSOR_DRVNAME_HI846_MIPI_RAW           "hi846_mipi_raw"
-#define SENSOR_DRVNAME_GC02M0_MIPI_RAW          "gc02m0_mipi_raw"
-#define SENSOR_DRVNAME_GC08A3_MIPI_RAW          "gc08a3_mipi_raw"
 #define SENSOR_DRVNAME_OV02A10_MIPI_MONO        "ov02a10_mipi_mono"
 #define SENSOR_DRVNAME_IMX686_MIPI_RAW          "imx686_mipi_raw"
 #define SENSOR_DRVNAME_IMX616_MIPI_RAW          "imx616_mipi_raw"
@@ -772,16 +765,6 @@ void KD_IMGSENSOR_PROFILE_I2C(char *tag, int trans_num);
 #define GC08A3MIPI_SENSOR_ID                    0x08a3
 #define GC08A3SUBMIPI_SENSOR_ID                 0x08a4
 #define SENSOR_DRVNAME_GC08A3SUB_MIPI_RAW       "gc08a3sub_mipi_raw"
-#define IMX355_SUNNY_ULTRA_SENSOR_ID (0x355 + 1)
-#define IMX355_SUNNY_ULTRA_SENSOR_INDIA_ID (0x355 + 4)
-#define IMX355_SUNNY_ULTRA_SENSOR_CN_ID (0x355 + 6)
-#define IMX355_AAC_ULTRA_SENSOR_ID 0x355
-#define IMX355_AAC_ULTRA_SENSOR_INDIA_ID 0x358
-#define IMX355_AAC_ULTRA_SENSOR_CN_ID (0x355 + 5)
-#define OV8856_OFILM_FRONT_SENSOR_ID            0x885A
-#define OV8856_OFILM_FRONT_SENSOR_INDIA_ID 0x885D
-#define OV8856_AAC_FRONT_SENSOR_ID              0x885B
-#define OV8856_AAC_FRONT_SENSOR_INDIA_ID   0x885E
 #define OV8856_QTECH_ULTRA_SENSOR_ID                        0x885B
 #define OV8856_QTECH_FRONT_SENSOR_ID                        0x885C
 #define OV2680_SUNNY_SENSOR_ID                  0x2680
@@ -789,14 +772,6 @@ void KD_IMGSENSOR_PROFILE_I2C(char *tag, int trans_num);
 #define OV13B10_SUNNY_SENSOR_ID                 0x560D43
 #define OV13B10_SENSOR_INDIA_ID                       0x560D46
 #define OV13B10_SUNNY_SENSOR_INDIA_ID                 0x560D47
-#define OV50C40_OFILM_MAIN_SENSOR_ID               0x565043
-#define OV50C40_OFILM_MAIN_SENSOR_INDIA_ID               0x565046
-#define S5KJN1_OFILM_MAIN_SENSOR_ID                0x38e1
-#define S5KJN1_OFILM_MAIN_SENSOR_INDIA_ID                0x38e4
-#define S5KJN1_OFILM_MAIN_SENSOR_CN_ID             (0x38e1 + 5)
-#define OV50C40_QTECH_MAIN_SENSOR_ID               (0x565043+1)
-#define OV50C40_QTECH_MAIN_SENSOR_INDIA_ID               (0x565043+4)
-#define OV50C40_QTECH_MAIN_SENSOR_CN_ID             (0x565044 +5)
 #define OV13B10_OFILM_SENSOR_ID                 0x560D44
 #define OV13B10_QTECH_SENSOR_ID                 0x560D45
 #define S5K3L6_QTECH_SENSOR_ID                 0x30C6
@@ -830,27 +805,12 @@ void KD_IMGSENSOR_PROFILE_I2C(char *tag, int trans_num);
 #define GC02M1_SUNNY_SENSOR_INDIA_ID 0x02e5
 #define GC02M1_MACRO_SENSOR_INDIA_ID 0x02e6
 #define GC02M1_MACRO_SUNNY_SENSOR_INDIA_ID 0x02e7
-#define GC02M1_MACRO_AAC_SENSOR_ID 0x02e0
-#define GC02M1_MACRO_AAC_SENSOR_INDIA_ID 0x02e3
-#define GC02M1_MACRO_SY_SENSOR_ID 0x02e1
-#define GC02M1_MACRO_SY_SENSOR_INDIA_ID 0x02e4
-#define GC02M1B_SENSOR_ID1                      (0x02e0 + 2)
-#define GC02M1B_SUNNY_SENSOR_INDIA_ID    (0x02e0 + 5)
-#define OV02B1B_OFILM_SENSOR_ID                 0x002b
-#define OV02B1B_OFILM_SENSOR_INDIA_ID                 0x002e
-#define SENSOR_DRVNAME_IMX355_SUNNY_ULTRA_MIPI_RAW      "imx355_sunny_ultra_mipi_raw"
-#define SENSOR_DRVNAME_IMX355_AAC_ULTRA_MIPI_RAW        "imx355_aac_ultra_mipi_raw"
 #define SENSOR_DRVNAME_OV8856_QTECH_ULTRA_MIPI_RAW          "ov8856_qtech_ultra_mipi_raw"
 #define SENSOR_DRVNAME_OV8856_QTECH_FRONT_MIPI_RAW          "ov8856_qtech_front_mipi_raw"
-#define SENSOR_DRVNAME_OV8856_AAC_FRONT_MIPI_RAW			"ov8856_aac_front_mipi_raw"
-#define SENSOR_DRVNAME_OV8856_OFILM_FRONT_MIPI_RAW			"ov8856_ofilm_front_mipi_raw"
 #define SENSOR_DRVNAME_OV2680_SUNNY_MIPI_RAW    "ov2680_sunny_mipi_raw"
 #define SENSOR_DRVNAME_OV13B10_SUNNY_MIPI_RAW         "ov13b10_sunny_mipi_raw"
 #define SENSOR_DRVNAME_OV13B10_MIPI_RAW_FACTORY         "ov13b10_mipi_raw_factory"
 #define SENSOR_DRVNAME_OV13B10_SUNNY_MIPI_RAW_FACTORY         "ov13b10_sunny_mipi_raw_factory"
-#define SENSOR_DRVNAME_OV50C40_OFILM_MAIN_MIPI_RAW       "ov50c40_ofilm_main_mipi_raw"
-#define SENSOR_DRVNAME_S5KJN1_OFILM_MAIN_MIPI_RAW        "s5kjn1_ofilm_main_mipi_raw"
-#define SENSOR_DRVNAME_OV50C40_QTECH_MAIN_MIPI_RAW       "ov50c40_qtech_main_mipi_raw"
 #define SENSOR_DRVNAME_OV13B10_OFILM_MIPI_RAW         "ov13b10_ofilm_mipi_raw"
 #define SENSOR_DRVNAME_OV13B10_QTECH_MIPI_RAW         "ov13b10_qtech_mipi_raw"
 #define SENSOR_DRVNAME_S5K3L6_QTECH_MIPI_RAW         "s5k3l6_qtech_mipi_raw"
@@ -885,9 +845,5 @@ void KD_IMGSENSOR_PROFILE_I2C(char *tag, int trans_num);
 #define SENSOR_DRVNAME_GC02M1_MACRO_MIPI_RAW_FACTORY  "gc02m1_macro_mipi_raw_factory"
 #define SENSOR_DRVNAME_GC02M1_MACRO_SUNNY_MIPI_RAW_FACTORY  "gc02m1_macro_sunny_mipi_raw_factory"
 #define SENSOR_DRVNAME_GC5035_MIPI_RAW          "gc5035_mipi_raw"
-#define SENSOR_DRVNAME_GC02M1_MACRO_AAC_MIPI_RAW 	"gc02m1_macro_aac_mipi_raw"
-#define SENSOR_DRVNAME_GC02M1_MACRO_SY_MIPI_RAW 	"gc02m1_macro_sy_mipi_raw"
-#define SENSOR_DRVNAME_GC02M1B_SUNNY_MIPI_RAW   "gc02m1b_sunny_mipi_raw"
-#define SENSOR_DRVNAME_OV02B1B_OFILM_MIPI_RAW   "ov02b1b_ofilm_mipi_raw"
 
 #endif              /* _KD_IMGSENSOR_H */
