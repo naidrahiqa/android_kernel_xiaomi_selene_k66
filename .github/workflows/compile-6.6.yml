@@ -253,15 +253,25 @@ jobs:
             if [ ! -f out/System.map ]; then
               echo "FAIL: ALLOW_BUILTIN=y but out/System.map missing"; exit 1
             fi
-            # These are real init entry points of device modules that must now be
-            # linked into vmlinux:
-            #   mtk_sysirq_module_init  drivers/irqchip/irq-mtk-sysirq.c
-            #   accdet_soc_init         sound/soc/codecs/mt6358-accdet.c
+            # Drivers from the device-module tree that must now be linked into
+            # vmlinux:
+            #   irq-mtk-sysirq.o    drivers/irqchip/irq-mtk-sysirq.c
+            #   accdet_soc_init    sound/soc/codecs/mt6358-accdet.c
             # If the Makefile.ext hook did not run, these are absent and the
             # build would otherwise look green while shipping a kernel with no
             # interrupt controller / no headset path.
             missing=0
-            for sym in mtk_sysirq_module_init accdet_soc_init; do
+            # irq-mtk-sysirq only defines mtk_sysirq_module_init when MODULE is
+            # set; built-in it registers through IRQCHIP_DECLARE and the symbol
+            # never exists. Check the object in the built-in archive instead.
+            if grep -qa 'irq-mtk-sysirq.o' \
+                 out/drivers/../../kernel_device_modules-6.6/drivers/irqchip/built-in.a; then
+              echo "  ok: irq-mtk-sysirq.o in device-modules irqchip built-in.a"
+            else
+              echo "  FAIL: irq-mtk-sysirq.o missing from device-modules irqchip built-in.a"
+              missing=1
+            fi
+            for sym in accdet_soc_init; do
               if grep -q " $sym\$" out/System.map; then
                 echo "  ok: $sym in vmlinux"
               else
