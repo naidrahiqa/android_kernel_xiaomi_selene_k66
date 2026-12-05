@@ -383,7 +383,7 @@ jobs:
               "snd-soc-aw87559.ko", "snd-soc-fsm.ko",
               "mt6768-mt6358.ko", "snd-soc-mt6768-afe.ko", "snd-soc-mt6358.ko",
               "fusb302.ko", "tcpc_fusb303.ko", "tcpc_rt1711h.ko",
-              "gf_spi_tee.ko", "fpc1022_tee.ko",
+              "goodix_fp.ko", "fpc1022_tee.ko",
               "pn553-19a.ko",
               "isee.ko", "cmdq-bdg-mailbox.ko",
           ]
