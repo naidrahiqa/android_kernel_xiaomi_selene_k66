@@ -15,5 +15,9 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include/mt-plat/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/mmdebug/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/vcp/include/
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/vcp/rv/
-obj-$(CONFIG_MTK_MMDEBUG) += mtk-mmdebug-vcp.o mtk-mmdebug-vcp-stub.o
+# mtk-mmdebug-vcp-stub.c is a fallback that re-exports the same two symbols as
+# mtk-mmdebug-vcp.c. Listing both under one config builds two modules that
+# collide at modpost ("mmdebug_is_init_done ... exported twice"). Keep the real
+# vcp driver; the stub is only meaningful on platforms without VCP.
+obj-$(CONFIG_MTK_MMDEBUG) += mtk-mmdebug-vcp.o
 
