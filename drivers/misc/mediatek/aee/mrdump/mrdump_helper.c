@@ -353,6 +353,29 @@ static void aee_base_addrs_init(void)
 }
 #else /* #ifdef MODULE*/
 
+/*
+ * The module build resolves these through kallsyms below; a built-in
+ * mrdump can return the linker symbols directly. mkp.ko calls them, so
+ * they have to be exported in both cases.
+ */
+unsigned long aee_get_stext(void)
+{
+	return (unsigned long)_stext;
+}
+EXPORT_SYMBOL(aee_get_stext);
+
+unsigned long aee_get_etext(void)
+{
+	return (unsigned long)_etext;
+}
+EXPORT_SYMBOL(aee_get_etext);
+
+unsigned long aee_get_init_begin(void)
+{
+	return (unsigned long)__init_begin;
+}
+EXPORT_SYMBOL(aee_get_init_begin);
+
 
 #ifdef CONFIG_MODULES
 static struct list_head *p_modules;
