@@ -25,7 +25,11 @@
 #else
 #define AEE_HAS_DAL 0
 #endif
-extern int aee_get_mode(void) __attribute__((weak));
+#if IS_ENABLED(CONFIG_MTK_AEE_AED) && !IS_MODULE(CONFIG_MTK_AEE_AED)
+#define AEE_HAS_MODE 1
+#else
+#define AEE_HAS_MODE 0
+#endif
 
 #include "aed.h"
 
@@ -68,10 +72,15 @@ static long aedrs_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	int ret = 0;
 	struct aee_dal_show *dal_show;
 	struct aee_dal_setcolor dal_setcolor;
+#if AEE_HAS_MODE
+	int mode = aee_get_mode();
+#else
+	/* aed-main is a module here, its mode is not visible to this image */
+	int mode = AEE_MODE_CUSTOMER_USER;
+#endif
 
-	if (aee_get_mode && aee_get_mode() >= AEE_MODE_CUSTOMER_ENG) {
-		pr_info("cmd(%d) not allowed (mode %d)\n",
-				cmd, aee_get_mode());
+	if (mode >= AEE_MODE_CUSTOMER_ENG) {
+		pr_info("cmd(%d) not allowed (mode %d)\n", cmd, mode);
 		return -EFAULT;
 	}
 
