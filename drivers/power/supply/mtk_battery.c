@@ -33,7 +33,7 @@
 #ifdef CONFIG_MATCH_XIAOMI_SELENE
 #include "mtk_selene_battery_table.h"
 #if IS_ENABLED(CONFIG_HQ_SYSFS_SUPPORT)
-#include "../oem/hqsysfs/hqsys_pcba.h"
+#include "../../oem/hqsysfs/hqsys_pcba.h"
 #endif
 #else
 #include "mtk_battery_table.h"

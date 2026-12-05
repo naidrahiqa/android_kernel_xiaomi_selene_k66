@@ -5736,7 +5736,7 @@ struct fuel_gauge_r_ratio_table fg_r_profile_t3[TOTAL_BATTERY_NUMBER][MAX_R_TABL
 		{ 4500, 643},
 		{ 4800, 626},
 		{ 5100, 636}
-	}
+	},
     /* B5 */ /* */
 	{
 		{ 50,  1621},
