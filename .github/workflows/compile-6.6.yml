@@ -368,7 +368,7 @@ jobs:
 
           required_selene = [
               "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko", "simtray.ko",
-              "mediatek-drm.ko", "scpsys-dummy.ko", "device-apc-mt6765.ko",
+              "mediatek-drm.ko",
               "bq2589x_charger.ko", "smb1351_charger.ko", "mtk_charger_framework.ko",
               "mt6358_battery.ko", "mtk_battery_manager.ko", "mtk_chg_type_det.ko",
               "extcon-mtk-usb.ko", "rt_pd_manager.ko", "ocp2131_bias.ko",
@@ -379,7 +379,7 @@ jobs:
               "leds-mtk.ko", "leds-mtk-disp.ko",
               "spi_slave.ko",
               "flashlights-led191.ko",
-              "nt36672c_spi.ko", "focaltech_spi.ko",
+              "focaltech_ft8720.ko",
               "snd-soc-aw87559.ko", "snd-soc-fsm.ko",
               "mt6768-mt6358.ko", "snd-soc-mt6768-afe.ko", "snd-soc-mt6358.ko",
               "fusb302.ko", "tcpc_fusb303.ko", "tcpc_rt1711h.ko",
