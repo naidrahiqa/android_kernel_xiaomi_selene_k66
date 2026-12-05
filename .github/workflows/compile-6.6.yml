@@ -308,6 +308,7 @@ jobs:
           oot_dst = os.path.join(dist_dir, "vendor_dlkm", "lib", "modules")
 
           oot_names = set()
+          builtin_names = set()
           gki_count = 0
           oot_count = 0
           for dirpath, _, filenames in os.walk(mod_root):
@@ -323,6 +324,13 @@ jobs:
                       shutil.copy2(src, os.path.join(oot_dst, fn))
                       oot_names.add(fn)
                       oot_count += 1
+
+          # Drivers linked into Image instead of shipped as .ko are listed in
+          # modules.builtin; they satisfy the delivery check below too.
+          p = os.path.join(mod_root, "modules.builtin")
+          if os.path.exists(p):
+              for line in open(p):
+                  builtin_names.add(os.path.basename(line.strip()))
 
           # Build flat vendor_dlkm modules.order / modules.load / modules.dep
           order_lines = []
@@ -379,14 +387,20 @@ jobs:
               "pn553-19a.ko",
               "isee.ko", "cmdq-bdg-mailbox.ko",
           ]
-          missing = [m for m in required_selene if m not in oot_names]
+          missing = [m for m in required_selene
+                     if m not in oot_names and m not in builtin_names]
           assert not missing, f"Missing Selene modules in vendor_dlkm: {missing}"
           print(f"Packaged GKI={gki_count} .ko, vendor_dlkm={oot_count} .ko (all {len(required_selene)} Selene modules verified)")
           PY
 
           # Verify GKI OF modalias exports on modules that match DT compatibles
           for m in tcpc_rt1711h.ko snd-soc-fsm.ko mt6768-mt6358.ko clk-mt6768.ko mtk-scpsys-mt6768.ko; do
-            modinfo -F alias "dist/vendor_dlkm/lib/modules/${m}" | grep -q '^of:' \
+            f="dist/vendor_dlkm/lib/modules/${m}"
+            if [ ! -f "$f" ]; then
+              echo "SKIP OF modalias check for ${m} (built into Image)"
+              continue
+            fi
+            modinfo -F alias "$f" | grep -q '^of:' \
               || { echo "MISSING OF modalias in ${m}"; exit 1; }
           done
           echo "All checked Selene modules export OF modalias entries"
