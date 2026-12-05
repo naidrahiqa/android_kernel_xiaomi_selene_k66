@@ -15,6 +15,18 @@
 #include <mtk_drm_assert_ext.h>
 #endif
 
+/*
+ * A built-in aee cannot link against helpers that live in modules. DAL is in
+ * mediatek-drm and aee_get_mode() is in aed-main, both modules on this build.
+ */
+#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) && \
+	!IS_MODULE(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+#define AEE_HAS_DAL 1
+#else
+#define AEE_HAS_DAL 0
+#endif
+extern int aee_get_mode(void) __attribute__((weak));
+
 #include "aed.h"
 
 
@@ -57,7 +69,7 @@ static long aedrs_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	struct aee_dal_show *dal_show;
 	struct aee_dal_setcolor dal_setcolor;
 
-	if (aee_get_mode() >= AEE_MODE_CUSTOMER_ENG) {
+	if (aee_get_mode && aee_get_mode() >= AEE_MODE_CUSTOMER_ENG) {
 		pr_info("cmd(%d) not allowed (mode %d)\n",
 				cmd, aee_get_mode());
 		return -EFAULT;
@@ -86,7 +98,7 @@ static long aedrs_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 		/* Try to prevent overrun */
 		dal_show->msg[sizeof(dal_show->msg) - 1] = 0;
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+#if AEE_HAS_DAL
 		pr_debug("AEE CALL DAL_Printf now\n");
 		DAL_Printf("%s", dal_show->msg);
 #else
@@ -104,7 +116,7 @@ static long aedrs_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		dal_setcolor.foreground = 0x00ff00;	/*green */
 		dal_setcolor.background = 0xff0000;	/*red */
 
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+#if AEE_HAS_DAL
 		pr_debug("AEE CALL DAL_SetColor now\n");
 		DAL_SetColor(dal_setcolor.foreground,
 				dal_setcolor.background);
@@ -121,7 +133,7 @@ static long aedrs_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			ret = -EFAULT;
 			goto EXIT;
 		}
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_DRM_MEDIATEK)
+#if AEE_HAS_DAL
 		pr_debug("AEE CALL DAL_SetColor now\n");
 		DAL_SetColor(dal_setcolor.foreground,
 				dal_setcolor.background);
