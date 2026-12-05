@@ -2,8 +2,10 @@
 
 ccflags-y += -I$(srctree)/drivers/remoteproc
 
+# mtk_ccu_mssv.c is an alternative implementation that exports the same
+# symbols as mtk_ccu_*.c (mtk_ccu_get_pdev, rproc_bootx, ...). Building both
+# under CONFIG_MTK_CCU_RPROC collides at modpost, so keep only the common one.
 obj-$(CONFIG_MTK_CCU_RPROC)		+= mtk_ccu.o
-obj-$(CONFIG_MTK_CCU_RPROC)		+= mtk_ccu_mssv.o
 ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/mtk-interconnect/ \
 			 -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/include \
 			 -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/iommu \
