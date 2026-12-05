@@ -619,7 +619,6 @@ static int wusb3801_tcpcdev_init(struct wusb3801_chip *chip, struct device *dev)
 	return 0;
 }
 
-static uint8_t dev_sub_id;
 static inline int wusb3801_check_revision(struct i2c_client *client)
 {
 	int rc;
@@ -638,9 +637,8 @@ static inline int wusb3801_check_revision(struct i2c_client *client)
 
 	rc = i2c_smbus_read_byte_data(client, WUSB3801_REG_TEST_01);
 	if (rc > 0)
-		dev_sub_id = rc & WUSB3801_VENDOR_SUB_ID_MASK;
-	pr_info("VendorSUBID register: 0x%02x\n",
-		rc & WUSB3801_VENDOR_SUB_ID_MASK);
+		pr_info("VendorSUBID register: 0x%02x\n",
+			rc & WUSB3801_VENDOR_SUB_ID_MASK);
 
 	return WUSB3801_VENDOR_ID;
 }
