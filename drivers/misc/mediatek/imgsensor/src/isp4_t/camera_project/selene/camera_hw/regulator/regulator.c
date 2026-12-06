@@ -149,20 +149,11 @@ static enum IMGSENSOR_RETURN regulator_init(void *pinstance)
 {
 	struct REGULATOR *preg = (struct REGULATOR *)pinstance;
 	struct device            *pdevice;
-	struct device_node       *pof_node;
-	int j, i;
+	int j, i, ret;
 	char str_regulator_name[LENGTH_FOR_SNPRINTF];
 
-	pdevice  = gimgsensor_device;
-	pof_node = pdevice->of_node;
-	pdevice->of_node =
-		of_find_compatible_node(NULL, NULL, "mediatek,camera_hw");
-
-	if (pdevice->of_node == NULL) {
-		pr_debug("regulator get cust camera node failed!\n");
-		pdevice->of_node = pof_node;
-		return IMGSENSOR_RETURN_ERROR;
-	}
+	/* Tie regulator references to the device that actually gets reprobed. */
+	pdevice = &gpimgsensor_hw_platform_device->dev;
 
 	for (j = IMGSENSOR_SENSOR_IDX_MIN_NUM;
 		j < IMGSENSOR_SENSOR_IDX_MAX_NUM;
@@ -174,10 +165,14 @@ static enum IMGSENSOR_RETURN regulator_init(void *pinstance)
 					j,
 					regulator_control[i].pregulator_type);
 			preg->pregulator[j][i] =
-			    regulator_get_optional(
+			    devm_regulator_get_optional(
 				pdevice, str_regulator_name);
-			if (IS_ERR(preg->pregulator[j][i]))
+			if (IS_ERR(preg->pregulator[j][i])) {
+				ret = PTR_ERR(preg->pregulator[j][i]);
 				preg->pregulator[j][i] = NULL;
+				if (ret != -ENODEV)
+					goto err_get;
+			}
 			if (preg->pregulator[j][i] == NULL)
 				pr_debug("regulator[%d][%d]  %s fail!\n",
 					j, i, str_regulator_name);
@@ -185,10 +180,14 @@ static enum IMGSENSOR_RETURN regulator_init(void *pinstance)
 			atomic_set(&preg->enable_cnt[j][i], 0);
 		}
 	}
-	pdevice->of_node = pof_node;
 	imgsensor_oc_init();
 	preg_own = (struct REGULATOR *)pinstance;
 	return IMGSENSOR_RETURN_SUCCESS;
+
+err_get:
+	/* Probe failure releases devres; do not retain the stale handles. */
+	memset(preg->pregulator, 0, sizeof(preg->pregulator));
+	return ret;
 }
 static enum IMGSENSOR_RETURN regulator_release(void *pinstance)
 {

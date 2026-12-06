@@ -24,7 +24,7 @@ enum IMGSENSOR_RETURN imgsensor_hw_release_all(struct IMGSENSOR_HW *phw)
 	int i;
 
 	for (i = 0; i < IMGSENSOR_HW_ID_MAX_NUM; i++) {
-		if (phw->pdev[i]->release != NULL)
+		if (phw->pdev[i] && phw->pdev[i]->release != NULL)
 			(phw->pdev[i]->release)(phw->pdev[i]->pinstance);
 	}
 	return IMGSENSOR_RETURN_SUCCESS;
@@ -34,12 +34,16 @@ enum IMGSENSOR_RETURN imgsensor_hw_init(struct IMGSENSOR_HW *phw)
 	struct IMGSENSOR_HW_SENSOR_POWER      *psensor_pwr;
 	struct IMGSENSOR_HW_CFG               *pcust_pwr_cfg;
 	struct IMGSENSOR_HW_CUSTOM_POWER_INFO *ppwr_info;
-	int i, j;
+	int i, j, ret;
 	char str_prop_name[LENGTH_FOR_SNPRINTF];
 	const char *prj_name;
 	unsigned int custlen = 0;
 	struct device_node *of_node
 		= of_find_compatible_node(NULL, NULL, "mediatek,camera_hw");
+
+	if (!of_node)
+		return -ENODEV;
+	memset(phw->pdev, 0, sizeof(phw->pdev));
 
 	memset(str_prop_name, 0, sizeof(str_prop_name));
 	snprintf(str_prop_name, sizeof(str_prop_name),
@@ -52,11 +56,23 @@ enum IMGSENSOR_RETURN imgsensor_hw_init(struct IMGSENSOR_HW *phw)
 	}
 
 	for (i = 0; i < IMGSENSOR_HW_ID_MAX_NUM; i++) {
-		if (hw_open[i] != NULL)
-			(hw_open[i])(&phw->pdev[i]);
+		if (!hw_open[i]) {
+			ret = -ENODEV;
+			goto err_init;
+		}
+		ret = hw_open[i](&phw->pdev[i]);
+		if (ret)
+			goto err_init;
+		if (!phw->pdev[i]) {
+			ret = -ENODEV;
+			goto err_init;
+		}
 
-		if (phw->pdev[i]->init != NULL)
-			(phw->pdev[i]->init)(phw->pdev[i]->pinstance);
+		if (phw->pdev[i]->init != NULL) {
+			ret = phw->pdev[i]->init(phw->pdev[i]->pinstance);
+			if (ret)
+				goto err_init;
+		}
 	}
 
 	for (i = 0; i < IMGSENSOR_SENSOR_IDX_MAX_NUM; i++) {
@@ -112,7 +128,18 @@ enum IMGSENSOR_RETURN imgsensor_hw_init(struct IMGSENSOR_HW *phw)
 			phw->enable_sensor_by_index[i] = NULL;
 		}
 	}
+	of_node_put(of_node);
 	return IMGSENSOR_RETURN_SUCCESS;
+
+err_init:
+	phw->pdev[i] = NULL;
+	while (i--) {
+		if (phw->pdev[i] && phw->pdev[i]->release)
+			phw->pdev[i]->release(phw->pdev[i]->pinstance);
+		phw->pdev[i] = NULL;
+	}
+	of_node_put(of_node);
+	return ret;
 }
 
 

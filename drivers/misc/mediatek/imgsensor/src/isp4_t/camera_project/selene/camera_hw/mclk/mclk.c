@@ -50,7 +50,7 @@ static enum IMGSENSOR_RETURN mclk_init(void *pinstance)
 	pinst->ppinctrl = devm_pinctrl_get(&pplatform_dev->dev);
 	if (IS_ERR(pinst->ppinctrl)) {
 		pr_info("%s : Cannot find camera pinctrl!\n", __func__);
-		return IMGSENSOR_RETURN_ERROR;
+		return PTR_ERR(pinst->ppinctrl);
 	}
 
 	for (i = IMGSENSOR_SENSOR_IDX_MIN_NUM;
@@ -75,7 +75,8 @@ static enum IMGSENSOR_RETURN mclk_init(void *pinstance)
 					pr_debug("%s : pinctrl err, %s\n",
 						__func__,
 						str_pinctrl_name);
-					ret = IMGSENSOR_RETURN_ERROR;
+					if (PTR_ERR(pinst->ppinctrl_state[i][j]) != -ENODEV)
+						return PTR_ERR(pinst->ppinctrl_state[i][j]);
 				} else {
 					if (j == MCLK_STATE_DISABLE) {
 						mutex_lock(&pinctrl_mutex);

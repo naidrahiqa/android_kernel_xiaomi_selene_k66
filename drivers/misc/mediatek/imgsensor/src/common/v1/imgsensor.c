@@ -76,6 +76,7 @@ struct device *gimgsensor_device;
 /* 81 is used for V4L driver */
 static struct cdev *gpimgsensor_cdev;
 static struct class *gpimgsensor_class;
+static dev_t imgsensor_devno;
 
 static DEFINE_MUTEX(gimgsensor_mutex);
 
@@ -3055,51 +3056,64 @@ static const struct file_operations gimgsensor_file_operations = {
 
 static inline int imgsensor_driver_register(void)
 {
-	dev_t dev_no = MKDEV(IMGSENSOR_DEVICE_NNUMBER, 0);
+	int ret;
 
-	if (alloc_chrdev_region(&dev_no, 0, 1, IMGSENSOR_DEV_NAME)) {
+	ret = alloc_chrdev_region(&imgsensor_devno, 0, 1, IMGSENSOR_DEV_NAME);
+	if (ret) {
 		PK_DBG("[CAMERA SENSOR] Allocate device no failed\n");
 
-		return -EAGAIN;
+		return ret;
 	}
 
 	/* Allocate driver */
 	gpimgsensor_cdev = cdev_alloc();
 	if (gpimgsensor_cdev ==  NULL) {
-		unregister_chrdev_region(dev_no, 1);
+		unregister_chrdev_region(imgsensor_devno, 1);
 		PK_DBG("[CAMERA SENSOR] Allocate mem for kobject failed\n");
 		return -ENOMEM;
 	}
 
 	/* Attach file operation. */
-	cdev_init(gpimgsensor_cdev, &gimgsensor_file_operations);
+	gpimgsensor_cdev->ops = &gimgsensor_file_operations;
 
 	gpimgsensor_cdev->owner = THIS_MODULE;
 
 	/* Add to system */
-	if (cdev_add(gpimgsensor_cdev, dev_no, 1)) {
+	ret = cdev_add(gpimgsensor_cdev, imgsensor_devno, 1);
+	if (ret) {
 		PK_DBG("Attach file operation failed\n");
-		unregister_chrdev_region(dev_no, 1);
-		return -EAGAIN;
+		kobject_put(&gpimgsensor_cdev->kobj);
+		goto err_region;
 	}
 
 	gpimgsensor_class = class_create("sensordrv");
 	if (IS_ERR(gpimgsensor_class)) {
-		int ret = PTR_ERR(gpimgsensor_class);
+		ret = PTR_ERR(gpimgsensor_class);
 
 		PK_DBG("Unable to create class, err = %d\n", ret);
-		return ret;
+		goto err_cdev;
 	}
 
 	gimgsensor_device =
 	    device_create(
 		    gpimgsensor_class,
 		    NULL,
-		    dev_no,
+		    imgsensor_devno,
 		    NULL,
 		    IMGSENSOR_DEV_NAME);
+	if (IS_ERR(gimgsensor_device)) {
+		ret = PTR_ERR(gimgsensor_device);
+		class_destroy(gpimgsensor_class);
+		goto err_cdev;
+	}
 
 	return 0;
+
+err_cdev:
+	cdev_del(gpimgsensor_cdev);
+err_region:
+	unregister_chrdev_region(imgsensor_devno, 1);
+	return ret;
 }
 
 static inline void imgsensor_driver_unregister(void)
@@ -3107,10 +3121,11 @@ static inline void imgsensor_driver_unregister(void)
 	/* Release char driver */
 	cdev_del(gpimgsensor_cdev);
 
-	unregister_chrdev_region(MKDEV(IMGSENSOR_DEVICE_NNUMBER, 0), 1);
+	unregister_chrdev_region(imgsensor_devno, 1);
 
-	device_destroy(gpimgsensor_class, MKDEV(IMGSENSOR_DEVICE_NNUMBER, 0));
+	device_destroy(gpimgsensor_class, imgsensor_devno);
 	class_destroy(gpimgsensor_class);
+	gimgsensor_device = NULL;
 }
 
 #if IS_ENABLED(CONFIG_MTK_SMI_EXT)
@@ -3128,10 +3143,13 @@ int mmsys_clk_change_cb(int ori_clk_mode, int new_clk_mode)
 
 static int imgsensor_probe(struct platform_device *pdev)
 {
+	int ret;
+
 	/* Register char driver */
-	if (imgsensor_driver_register()) {
+	ret = imgsensor_driver_register();
+	if (ret) {
 		PK_DBG("[CAMERA_HW] register char device failed!\n");
-		return -1;
+		return ret;
 	}
 
 	gpimgsensor_hw_platform_device = pdev;
@@ -3145,9 +3163,20 @@ static int imgsensor_probe(struct platform_device *pdev)
 	// imgsensor_clk_init(&pgimgsensor->clk);
 #endif
 #ifndef CONFIG_FPGA_EARLY_PORTING
-	imgsensor_clk_init(&pgimgsensor->clk);
+	ret = imgsensor_clk_init(&pgimgsensor->clk);
+	if (ret)
+		goto err_clk;
 #endif
-	imgsensor_hw_init(&pgimgsensor->hw);
+	ret = imgsensor_hw_init(&pgimgsensor->hw);
+	if (ret)
+		goto err_hw;
+#ifdef IMGSENSOR_DFS_CTRL_ENABLE
+	ret = imgsensor_dfs_init(&pgimgsensor->dfs_ctx, &pdev->dev);
+	if (ret) {
+		imgsensor_hw_release_all(&pgimgsensor->hw);
+		goto err_hw;
+	}
+#endif
 	imgsensor_i2c_create();
 	imgsensor_proc_init();
 
@@ -3157,12 +3186,20 @@ static int imgsensor_probe(struct platform_device *pdev)
 	    mmsys_clk_change_cb,
 	    MMDVFS_CLIENT_ID_ISP);
 #endif
-#ifdef IMGSENSOR_DFS_CTRL_ENABLE
-	if (imgsensor_dfs_init(&pgimgsensor->dfs_ctx, &pdev->dev))
-		return -ENODEV;
-#endif
 
 	return 0;
+
+err_hw:
+#ifndef CONFIG_FPGA_EARLY_PORTING
+	imgsensor_clk_exit(&pgimgsensor->clk);
+err_clk:
+#endif
+#ifdef IMGSENSOR_USE_RPM
+	pm_runtime_disable(pgimgsensor->dev);
+#endif
+	imgsensor_driver_unregister();
+	gpimgsensor_hw_platform_device = NULL;
+	return ret;
 }
 
 static int imgsensor_remove(struct platform_device *pdev)

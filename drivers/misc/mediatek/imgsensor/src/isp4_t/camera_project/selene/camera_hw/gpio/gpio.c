@@ -85,7 +85,7 @@ static enum IMGSENSOR_RETURN gpio_init(void *pinstance)
 	pgpio->ppinctrl = devm_pinctrl_get(&pplatform_dev->dev);
 	if (IS_ERR(pgpio->ppinctrl)) {
 		pr_info("%s : Cannot find camera pinctrl!", __func__);
-		return IMGSENSOR_RETURN_ERROR;
+		return PTR_ERR(pgpio->ppinctrl);
 	}
 	for (j = IMGSENSOR_SENSOR_IDX_MIN_NUM;
 	j < IMGSENSOR_SENSOR_IDX_MAX_NUM;
@@ -118,7 +118,10 @@ static enum IMGSENSOR_RETURN gpio_init(void *pinstance)
 					    __func__,
 					    str_pinctrl_name);
 
-					ret = IMGSENSOR_RETURN_ERROR;
+					/* Unused pins have no state on this board. */
+					if (IS_ERR(pgpio->ppinctrl_state_cam[j][i]) &&
+					    PTR_ERR(pgpio->ppinctrl_state_cam[j][i]) != -ENODEV)
+						return PTR_ERR(pgpio->ppinctrl_state_cam[j][i]);
 				}
 			}
 		}
