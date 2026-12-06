@@ -75,6 +75,9 @@ jobs:
           "${CLANG_BIN_DIR}/ld.lld" --version
           echo "${CLANG_BIN_DIR}" >> "$GITHUB_PATH"
 
+      - name: Fetch pinned MT6768 functional connectivity sources
+        run: python3 kernel_device_modules-6.6/scripts/ci-connectivity.py fetch "$GITHUB_WORKSPACE"
+
       - name: Configure kernel + Selene overlays
         run: |
           set -o pipefail
@@ -95,7 +98,8 @@ jobs:
               ../kernel_device_modules-6.6/arch/arm64/configs/mgk_64_k66_defconfig \
               ../kernel_device_modules-6.6/kernel/configs/mt6768_overlay.config \
               ../kernel_device_modules-6.6/kernel/configs/vendor/xiaomi.config \
-              ../kernel_device_modules-6.6/kernel/configs/vendor/selene.config
+              ../kernel_device_modules-6.6/kernel/configs/vendor/selene.config \
+              ../kernel_device_modules-6.6/kernel/configs/vendor/selene-connectivity.config
           ) 2>&1 | tee -a logs/config.log
 
           make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
@@ -148,6 +152,12 @@ jobs:
               -j"$(nproc)" -k modules 2>&1 | tee logs/modules_build_all_errors.log || true
             exit "$RC"
           fi
+
+      - name: Build functional MT6768 WMT, Wi-Fi, Bluetooth, GPS and FM modules
+        run: |
+          set -o pipefail
+          python3 kernel_device_modules-6.6/scripts/ci-connectivity.py build "$GITHUB_WORKSPACE" \
+            2>&1 | tee logs/connectivity_build.log
 
       - name: Compile MT6768 DTB & Selene DTBO
         run: |
@@ -297,6 +307,9 @@ jobs:
             INSTALL_MOD_STRIP=1 \
             modules_install 2>&1 | tee logs/oot_modules_install.log
 
+          python3 kernel_device_modules-6.6/scripts/ci-connectivity.py install "$GITHUB_WORKSPACE" \
+            2>&1 | tee logs/connectivity_install.log
+          python3 kernel_device_modules-6.6/scripts/ci-connectivity.py metadata "$GITHUB_WORKSPACE"
           depmod -b "${GITHUB_WORKSPACE}/staging" "${KVER}"
 
           MOD_ROOT="${GITHUB_WORKSPACE}/staging/lib/modules/${KVER}"
