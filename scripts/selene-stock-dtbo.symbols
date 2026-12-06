@@ -1,0 +1,64 @@
+# Extracted from /__fixups__ in BOTH stock ColorOS16 Selene DTBO entries.
+# Container SHA256 bc5b16dbfb6fdae7b5615d64643503053ae33897f4a9190bb1554a4c6af63faf
+# Entry 0 SHA256 cd7d2a2047212b4e3e37d193b94377f6f533f8bfe66732c8dd2af8d6cd3d3e44
+# Entry 1 SHA256 c88a585f00a1792c0be9e28048c98a08e480792b547c26407a1543e2c53112dd
+# Symbol names only; no firmware/overlay payload is redistributed.
+accdet
+auxadc
+board_id
+charger
+chosen
+consys
+dsi_err_flag
+dsi_te
+flashlights_led191
+goodix_fp
+gpio
+gpio_usage_mapping
+i2c0
+i2c1
+i2c2
+i2c3
+i2c4
+i2c5
+i2c6
+i2c7
+i2c8
+irq_nfc
+irtx_pwm
+kd_camera_hw1
+keypad
+lk_charger
+main_pmic
+maxim_ds28e16
+md1_sim1_hot_plug_eint
+md1_sim2_hot_plug_eint
+md_auxadc
+msdc1_ins
+mt6370_pmu
+mt_charger
+mt_pmic_vcama1_ldo_reg
+mt_pmic_vcama2_ldo_reg
+mt_pmic_vcamd_ldo_reg
+mt_pmic_vcamio_ldo_reg
+mt_pmic_vio18_ldo_reg
+mt_pmic_vldo28_ldo_reg
+mt_pmic_vsim1_ldo_reg
+mt_pmic_vsim2_ldo_reg
+mtkfb
+odm
+onewire_gpio
+pio
+pmic_clock_buffer_ctrl
+reserved_memory
+reverse_high
+reverse_low
+rt9465_slave_chr
+smart_pa
+spi0
+spi2
+spi5
+subpmic_pmu_eint
+swtp
+tcpc_pd
+touch

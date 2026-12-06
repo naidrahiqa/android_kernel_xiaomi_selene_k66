@@ -9,19 +9,31 @@ on:
 
 jobs:
   build:
-    name: Build kernel-6.6 + Selene modules & DTBO
+    name: Build Selene hybrid kernel, modules & DTBO
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout kernel_device_modules-6.6
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: kernel_device_modules-6.6
 
-      - name: Clone base kernel-6.6 (android15-6.6)
+      - name: Fetch the pinned v26 base kernel
+        run: python3 kernel_device_modules-6.6/scripts/ci-inputs.py base "$GITHUB_WORKSPACE"
+
+      - name: Fix kernel build identity and timestamps
         run: |
-          git clone --depth=1 -b android15-6.6 \
-            https://gitlab.com/mt6768-dev/kernel-6.6.git kernel-6.6
+          set -euo pipefail
+          EPOCH="$(git -C kernel_device_modules-6.6 show -s --format=%ct HEAD)"
+          {
+            echo "SOURCE_DATE_EPOCH=$EPOCH"
+            echo "KBUILD_BUILD_TIMESTAMP=$(date -u -d "@$EPOCH" '+%a %b %d %T UTC %Y')"
+            echo "KBUILD_BUILD_USER=selene-ci"
+            echo "KBUILD_BUILD_HOST=github-actions"
+            echo "KBUILD_BUILD_VERSION=1"
+          } >> "$GITHUB_ENV"
 
       - name: Enable the device-modules built-in hook in the base tree
         run: |
@@ -30,8 +42,8 @@ jobs:
           # device-module tree is linked into vmlinux only if the GKI base pulls
           # in Makefile.ext from drivers/Makefile. The android15-6.6 base does
           # not ship that include, which makes ALLOW_BUILTIN a silent no-op.
-          # Both vendor images that actually run on this device with a newer
-          # kernel ship zero .ko, so the drivers have to be built in.
+          # The hybrid profile needs selected providers in vmlinux; =m drivers
+          # and functional connectivity are delivered as modules from this run.
           #
           # Idempotent: only append when the include is absent.
           # Use an absolute path, NOT $(srctree)/$(KCONFIG_EXT_PREFIX): kbuild
@@ -52,35 +64,28 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential cpio dwarves flex \
+            bc bison build-essential cpio device-tree-compiler dwarves flex \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             kmod libelf-dev libssl-dev lz4 perl python3 rsync wget zstd
 
-      - name: Cache Greenforce Clang
-        id: cache-clang
-        uses: actions/cache@v4
+      - name: Cache the digest-pinned compiler archive
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: greenforce-clang
-          key: greenforce-clang-latest-v2
+          path: toolchain-cache/clang.tar.gz
+          key: greenforce-clang-c0786cefe7db077db22dd4999842c1a57d15da45d7c78dd6d53189078a52b67f
 
-      - name: Setup Greenforce Clang
-        run: |
-          if [ "${{ steps.cache-clang.outputs.cache-hit }}" != "true" ]; then
-            rm -rf greenforce-clang
-            wget -qO- https://raw.githubusercontent.com/greenforce-project/greenforce_clang/refs/heads/main/get_clang.sh | bash
-          fi
-          CLANG_BIN_DIR="$(dirname "$(find "${GITHUB_WORKSPACE}/greenforce-clang" -name clang -type f,l | head -n1)")"
-          echo "Using clang bin dir: ${CLANG_BIN_DIR}"
-          "${CLANG_BIN_DIR}/clang" --version
-          "${CLANG_BIN_DIR}/ld.lld" --version
-          echo "${CLANG_BIN_DIR}" >> "$GITHUB_PATH"
+      - name: Verify and install pinned Greenforce Clang
+        run: python3 kernel_device_modules-6.6/scripts/ci-inputs.py toolchain "$GITHUB_WORKSPACE"
+
+      - name: Test CI validators offline
+        run: python3 -B -m unittest discover -s kernel_device_modules-6.6/scripts -p 'test_ci_*.py' -v
 
       - name: Fetch pinned MT6768 functional connectivity sources
         run: python3 kernel_device_modules-6.6/scripts/ci-connectivity.py fetch "$GITHUB_WORKSPACE"
 
       - name: Configure kernel + Selene overlays
         run: |
-          set -o pipefail
+          set -euo pipefail
           mkdir -p out logs
           which clang ld.lld
           clang --version
@@ -107,6 +112,8 @@ jobs:
             KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
             olddefconfig 2>&1 | tee -a logs/config.log
           grep -E 'CONFIG_(CMDLINE|CMDLINE_EXTEND|KASAN|UBSAN|KVM|EFI|DEBUG_INFO_BTF|CFI_PERMISSIVE|NR_CPUS|PANIC_TIMEOUT|ARM64_PTR_AUTH_KERNEL|SHADOW_CALL_STACK|MTK_PKVM_)' out/.config | tee -a logs/config.log || true
+          python3 kernel_device_modules-6.6/scripts/ci-verify-config.py out/.config \
+            --output out/build-profile.json | tee -a logs/config.log
 
       - name: Build base kernel-6.6 (Image + modules + symvers)
         run: |
@@ -163,10 +170,14 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p out/dts_verify
-          CPP_FLAGS="-nostdinc -include kernel-6.6/include/linux/kconfig.h -I out/include -I kernel_device_modules-6.6/include -I kernel-6.6/include -I kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek -I kernel_device_modules-6.6/arch/arm64/boot/dts -I kernel-6.6/scripts/dtc/include-prefixes -undef -D__DTS__ -x assembler-with-cpp"
-          clang -E $CPP_FLAGS kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek/mt6768.dts -o out/dts_verify/mt6768.pp.dts
+          CPP_FLAGS=(-nostdinc -include kernel-6.6/include/linux/kconfig.h
+            -I out/include -I kernel_device_modules-6.6/include -I kernel-6.6/include
+            -I kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek
+            -I kernel_device_modules-6.6/arch/arm64/boot/dts
+            -I kernel-6.6/scripts/dtc/include-prefixes -undef -D__DTS__ -x assembler-with-cpp)
+          clang -E "${CPP_FLAGS[@]}" kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek/mt6768.dts -o out/dts_verify/mt6768.pp.dts
           out/scripts/dtc/dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_default_addr_size -Wno-pci_device_reg -o out/dts_verify/mt6768.dtb out/dts_verify/mt6768.pp.dts
-          clang -E $CPP_FLAGS kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek/selene.dts -o out/dts_verify/selene.pp.dts
+          clang -E "${CPP_FLAGS[@]}" kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek/selene.dts -o out/dts_verify/selene.pp.dts
           out/scripts/dtc/dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_default_addr_size -Wno-pci_device_reg -o out/dts_verify/selene.dtbo out/dts_verify/selene.pp.dts
           ls -lh out/dts_verify/*.dtb*
 
@@ -187,6 +198,9 @@ jobs:
               || { echo "MISSING Selene/LK symbol in mt6768.dtb: $s"; exit 1; }
           done
           echo "All 17 LK & Selene base symbols present"
+
+          python3 kernel_device_modules-6.6/scripts/ci-verify-stock-symbols.py \
+            out/dts_verify/mt6768.dtb | tee logs/stock_symbol_contract.log
 
           echo "=== Verify Selene DTBO backlight node ==="
           out/scripts/dtc/dtc -I dtb -O dts out/dts_verify/selene.dtbo 2>/dev/null \
@@ -215,13 +229,15 @@ jobs:
           cp out/dts_verify/selene.dtbo dist/dtb/selene.dtbo
           cat dist/Image.gz dist/dtb/mt6768.dtb > dist/Image.gz-dtb
 
-          # Record exactly which tree and artifacts were packaged. The boot
-          # image and dtbo must always come from the same commit (a stale
-          # dtbo silently disables DT fixes even when the kernel is new).
+          # Custom selene.dtbo is a CI contract artifact, never a dtbo_a flash
+          # recommendation. LK continues to apply the user's stock DTBO.
           git -C kernel_device_modules-6.6 rev-parse HEAD > dist/meta/ci-commit.txt
           git -C kernel-6.6 rev-parse HEAD > dist/meta/base-kernel-commit.txt
           sha256sum dist/Image.gz-dtb dist/dtb/mt6768.dtb dist/dtb/selene.dtbo \
             > dist/meta/image-sha256.txt
+          python3 kernel_device_modules-6.6/scripts/ci-inputs.py metadata "$GITHUB_WORKSPACE"
+          cp out/build-profile.json dist/meta/build-profile.json
+          cp kernel_device_modules-6.6/scripts/selene-stock-dtbo.symbols dist/meta/stock-dtbo-fixups.txt
 
           python3 - <<'PY'
           import os, struct
@@ -253,13 +269,10 @@ jobs:
             INSTALL_MOD_STRIP=1 \
             modules_install 2>&1 | tee logs/base_modules_install.log
 
-          # Gate: with DEVICE_MODULES_ALLOW_BUILTIN=y the device drivers must end
-          # up inside vmlinux, and vendor_dlkm must NOT be the delivery path this
-          # device relies on (it has no such partition; the 4.19 vendors ship
-          # zero .ko). If the Makefile.ext hook silently failed, the drivers are
-          # simply absent and the build would otherwise look green.
+          # ALLOW_BUILTIN enables selected =y providers, not an all-built-in
+          # image. Check those providers as well as the =m delivery below.
           if grep -q '^CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y' out/.config; then
-            echo "=== built-in build: checking device drivers are in vmlinux ==="
+            echo "=== hybrid build: checking required built-in providers ==="
             if [ ! -f out/System.map ]; then
               echo "FAIL: ALLOW_BUILTIN=y but out/System.map missing"; exit 1
             fi
@@ -281,17 +294,15 @@ jobs:
               echo "  FAIL: irq-mtk-sysirq.o missing from device-modules irqchip built-in.a"
               missing=1
             fi
-            for sym in accdet_soc_init; do
-              if grep -q " $sym\$" out/System.map; then
-                echo "  ok: $sym in vmlinux"
-              else
-                echo "  FAIL: $sym not in System.map"
-                missing=1
-              fi
-            done
+            if grep -q ' accdet_soc_init$' out/System.map; then
+              echo "  ok: accdet_soc_init in vmlinux"
+            else
+              echo "  FAIL: accdet_soc_init not in System.map"
+              missing=1
+            fi
             [ "$missing" -eq 0 ] || { echo "built-in gate failed"; exit 1; }
             echo "built-in driver symbols present"
-            echo "remaining .ko built: $(find out -name '*.ko' | wc -l)"
+            echo "Required built-in providers verified; =m drivers remain modules"
           else
             echo "modular build: ALLOW_BUILTIN not set, skipping built-in gate"
           fi
@@ -310,108 +321,24 @@ jobs:
           python3 kernel_device_modules-6.6/scripts/ci-connectivity.py install "$GITHUB_WORKSPACE" \
             2>&1 | tee logs/connectivity_install.log
           python3 kernel_device_modules-6.6/scripts/ci-connectivity.py metadata "$GITHUB_WORKSPACE"
-          depmod -b "${GITHUB_WORKSPACE}/staging" "${KVER}"
-
-          MOD_ROOT="${GITHUB_WORKSPACE}/staging/lib/modules/${KVER}"
-          python3 - "${MOD_ROOT}" "${GITHUB_WORKSPACE}/dist" <<'PY'
-          import os, shutil, sys
-
-          mod_root, dist_dir = sys.argv[1], sys.argv[2]
-          gki_dst = os.path.join(dist_dir, "gki_modules")
-          oot_dst = os.path.join(dist_dir, "vendor_dlkm", "lib", "modules")
-
-          oot_names = set()
-          builtin_names = set()
-          gki_count = 0
-          oot_count = 0
-          for dirpath, _, filenames in os.walk(mod_root):
-              rel_dir = os.path.relpath(dirpath, mod_root)
-              for fn in filenames:
-                  if not fn.endswith(".ko"):
-                      continue
-                  src = os.path.join(dirpath, fn)
-                  if rel_dir == "kernel" or rel_dir.startswith("kernel" + os.sep):
-                      shutil.copy2(src, os.path.join(gki_dst, fn))
-                      gki_count += 1
-                  else:
-                      shutil.copy2(src, os.path.join(oot_dst, fn))
-                      oot_names.add(fn)
-                      oot_count += 1
-
-          # Drivers linked into Image instead of shipped as .ko are listed in
-          # modules.builtin; they satisfy the delivery check below too.
-          p = os.path.join(mod_root, "modules.builtin")
-          if os.path.exists(p):
-              for line in open(p):
-                  builtin_names.add(os.path.basename(line.strip()))
-
-          # Build flat vendor_dlkm modules.order / modules.load / modules.dep
-          order_lines = []
-          for order_file in ("modules.order",):
-              p = os.path.join(mod_root, order_file)
-              if os.path.exists(p):
-                  for line in open(p):
-                      base = os.path.basename(line.strip())
-                      if base in oot_names and base not in order_lines:
-                          order_lines.append(base)
-          for extra in sorted(oot_names - set(order_lines)):
-              order_lines.append(extra)
-
-          with open(os.path.join(oot_dst, "modules.order"), "w") as f:
-              for m in order_lines:
-                  f.write(m + "\n")
-          with open(os.path.join(oot_dst, "modules.load"), "w") as f:
-              for m in order_lines:
-                  f.write(m + "\n")
-
-          dep_src = os.path.join(mod_root, "modules.dep")
-          if os.path.exists(dep_src):
-              with open(os.path.join(oot_dst, "modules.dep"), "w") as out_f:
-                  for line in open(dep_src):
-                      mod_path, _, deps = line.strip().partition(":")
-                      mod_base = os.path.basename(mod_path.strip())
-                      if mod_base in oot_names:
-                          flat_deps = " ".join(os.path.basename(d) for d in deps.split() if d)
-                          out_f.write(f"{mod_base}:{(' ' + flat_deps) if flat_deps else ''}\n")
-
-          for meta_fn in ("modules.alias", "modules.softdep", "modules.builtin", "modules.builtin.modinfo"):
-              src = os.path.join(mod_root, meta_fn)
-              if os.path.exists(src):
-                  shutil.copy2(src, os.path.join(oot_dst, meta_fn))
-
-          required_selene = [
-              "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko", "simtray.ko",
-              "mediatek-drm.ko",
-              "bq2589x_charger.ko", "smb1351_charger.ko", "mtk_charger_framework.ko",
-              "mt6358_battery.ko", "mtk_battery_manager.ko", "mtk_chg_type_det.ko",
-              "extcon-mtk-usb.ko", "rt_pd_manager.ko", "ocp2131_bias.ko",
-              "panel-k19a-36-02-0a-dsc-vdo.ko",
-              "panel-k19a-43-02-0b-dsc-vdo.ko",
-              "panel-k19a-36-03-0c-dsc-vdo.ko",
-              "lm3697.ko", "ktd3136.ko",
-              "leds-mtk.ko", "leds-mtk-disp.ko",
-              "spi_slave.ko",
-              "flashlights-led191.ko",
-              "focaltech_ft8720.ko",
-              "snd-soc-aw87559.ko", "snd-soc-fsm.ko",
-              "mt6768-mt6358.ko", "snd-soc-mt6768-afe.ko", "snd-soc-mt6358.ko",
-              "fusb302.ko", "tcpc_fusb303.ko", "tcpc_rt1711h.ko",
-              "goodix_fp.ko", "fpc1022_tee.ko",
-              "pn553-19a.ko",
-              "isee.ko", "cmdq-bdg-mailbox.ko",
-          ]
-          missing = [m for m in required_selene
-                     if m not in oot_names and m not in builtin_names]
-          assert not missing, f"Missing Selene modules in vendor_dlkm: {missing}"
-          print(f"Packaged GKI={gki_count} .ko, vendor_dlkm={oot_count} .ko (all {len(required_selene)} Selene modules verified)")
-          PY
+          python3 kernel_device_modules-6.6/scripts/ci-package-modules.py symvers "$GITHUB_WORKSPACE"
+          # depmod reports unresolved/versioned symbols on stderr but can exit 0.
+          depmod -a -e -E "${GITHUB_WORKSPACE}/dist/meta/Module.symvers" \
+            -b "${GITHUB_WORKSPACE}/staging" "${KVER}" 2> logs/depmod.log
+          cat logs/depmod.log
+          test ! -s logs/depmod.log || { echo "Dependency/CRC validation failed"; exit 1; }
+          python3 kernel_device_modules-6.6/scripts/ci-package-modules.py package "$GITHUB_WORKSPACE"
+          python3 kernel_device_modules-6.6/scripts/ci-package-modules.py debug "$GITHUB_WORKSPACE"
 
           # Verify GKI OF modalias exports on modules that match DT compatibles
           for m in tcpc_rt1711h.ko snd-soc-fsm.ko mt6768-mt6358.ko clk-mt6768.ko mtk-scpsys-mt6768.ko; do
             f="dist/vendor_dlkm/lib/modules/${m}"
             if [ ! -f "$f" ]; then
-              echo "SKIP OF modalias check for ${m} (built into Image)"
-              continue
+              if grep -qE "(^|/)${m//./\\.}$" "dist/meta/modules.builtin"; then
+                echo "OF modalias check: ${m} is explicitly listed in modules.builtin"
+                continue
+              fi
+              echo "Module missing without built-in evidence: ${m}"; exit 1
             fi
             modinfo -F alias "$f" | grep -q '^of:' \
               || { echo "MISSING OF modalias in ${m}"; exit 1; }
@@ -419,32 +346,61 @@ jobs:
           echo "All checked Selene modules export OF modalias entries"
 
           cp out/.config dist/meta/config
-          cp out/Module.symvers dist/meta/vmlinux.Module.symvers
-          cp kernel_device_modules-6.6/Module.symvers dist/meta/oot.Module.symvers
           cp logs/built_ko.txt dist/meta/built_ko.txt
           {
             echo "kernel_release=${KVER}"
             echo "base_kernel_commit=$(cat dist/meta/base-kernel-commit.txt)"
             echo "selene_commit=${GITHUB_SHA}"
-            echo "module_sig_check=$(tail -c 40 dist/vendor_dlkm/lib/modules/smb1351_charger.ko | tr -dc '[:print:]')"
+            echo "ci_run_id=${GITHUB_RUN_ID}"
+            echo "ci_run_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "build_profile=hybrid"
+            if [ -f dist/vendor_dlkm/lib/modules/smb1351_charger.ko ]; then
+              echo "module_sig_check=$(tail -c 40 dist/vendor_dlkm/lib/modules/smb1351_charger.ko | tr -dc '[:print:]')"
+            else
+              echo "module_sig_check=smb1351_charger built in (modules.builtin verified)"
+            fi
           } > dist/meta/BUILD_INFO.txt
+          # SHA256SUMS is explicitly excluded from find's input set.
+          # shellcheck disable=SC2094
           (cd dist && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
           ls -lh dist/ dist/dtb/ dist/meta/
           du -sh dist/ dist/vendor_dlkm/ dist/gki_modules/
 
+      - name: Compress matching vmlinux, System.map and unstripped modules
+        run: |
+          set -euo pipefail
+          ARCHIVE="debug/selene-k66-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.zst"
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner \
+            --null --files-from=debug/files.list dist/meta dist/SHA256SUMS \
+            -cf - | zstd -T2 -10 -o "$ARCHIVE"
+          sha256sum "$ARCHIVE" > debug/SHA256SUMS
+
       - name: Upload build logs and DTBs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: selene-k66-build-logs
+          name: selene-k66-build-logs-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             logs/
             out/dts_verify/
           if-no-files-found: ignore
 
       - name: Upload packaged Selene kernel artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: selene-k66-package
           path: dist/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload matching debug symbols separately
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: selene-k66-debug-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            debug/*.tar.zst
+            debug/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
           retention-days: 14

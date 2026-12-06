@@ -1,0 +1,11 @@
+{
+  "base": {
+    "repository": "https://gitlab.com/mt6768-dev/kernel-6.6.git",
+    "commit": "3cd1706664f344d49a9e203497481f40873e7b92"
+  },
+  "toolchain": {
+    "url": "https://github.com/greenforce-project/greenforce_clang/releases/download/20261107/gf-clang-24.0.0-20261107.tar.gz",
+    "sha256": "c0786cefe7db077db22dd4999842c1a57d15da45d7c78dd6d53189078a52b67f",
+    "llvm_commit": "bb87bbedb513c7cc9f3a8c058adc00154181cca1"
+  }
+}

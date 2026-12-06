@@ -84,9 +84,9 @@ def main():
         if not module.is_file() or module.stat().st_size == 0 or not symvers.is_file():
             raise ValueError(f"Functional connectivity output missing: {module} / {symvers}")
         if args.action == "install":
-            # Keep the installed modules unstripped for the separate debug artifact.
+            # kbuild strips BEFORE signing. Raw build outputs remain for the debug archive.
             run(*command, f"INSTALL_MOD_PATH={workspace / 'staging'}",
-                "INSTALL_MOD_STRIP=", "modules_install")
+                "INSTALL_MOD_STRIP=1", "modules_install")
         if args.action == "metadata":
             key = source["path"].replace("/", "-")
             shutil.copy2(symvers, meta / f"connectivity-{key}.Module.symvers")
