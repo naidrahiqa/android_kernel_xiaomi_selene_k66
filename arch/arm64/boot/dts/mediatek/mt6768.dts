@@ -5830,12 +5830,22 @@ transparent_hugepage=never";
 };
 
 &mddriver {
+	/* Both supported stock DTBO entries preserve this board isolation. */
+	status = "disabled";
 	/* for md pmic voltage setting*/
 	md-vmodem-supply = <&mt_pmic_vmodem_buck_reg>;
 	md-vmodem = <750000 750000>;
 };
 
 / {
+	/* Backlight NTC: the charger has its own thermal zone. */
+	blk_thermal: blk_thermal {
+		compatible = "mediatek,blk_thermal_ntc";
+		io-channels = <&auxadc 4>;
+		io-channel-names = "blk_thermal-channel";
+		status = "okay";
+	};
+
 	selene_battery: battery {
 		compatible = "simple-battery";
 		constant-charge-current-max-microamp = <1800000>;
@@ -6026,3 +6036,18 @@ transparent_hugepage=never";
  */
 #include "mediatek/selene-lk-placeholders.dtsi"
 
+/* Selene boots this base with stock DTBO, not selene.dtbo. */
+&{/ccu@1a0b1000} {
+	/* The board's lib3a.ccu is unsigned, as accepted by the 4.19 driver. */
+	mediatek,skip-fw-cert;
+};
+
+&mt6358rtc {
+	/* This ATF's SYSTEM_OFF resets the SoC; use the PMIC instead. */
+	mediatek,pmic-poweroff;
+};
+
+&dvfsrc {
+	/* Legacy SPM interface, LPDDR4X-3600 firmware. */
+	mediatek,legacy-spmfw-idx = <1>;
+};
