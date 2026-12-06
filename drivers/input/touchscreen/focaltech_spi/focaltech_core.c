@@ -1514,6 +1514,7 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 {
 	int ret = 0;
 	int pdata_size = sizeof(struct fts_ts_platform_data);
+	bool gesture_initialized = false;
 
 	FTS_FUNC_ENTER();
 	FTS_INFO("%s", FTS_DRIVER_VERSION);
@@ -1643,6 +1644,7 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 	if (ret) {
 		FTS_ERROR("init gesture fail");
 	}
+	gesture_initialized = !ret;
 
 #if FTS_TEST_EN
 	ret = fts_test_init(ts_data);
@@ -1696,6 +1698,8 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 	return 0;
 
 err_irq_req:
+	if (gesture_initialized)
+		fts_gesture_exit(ts_data);
 #if FTS_POWER_SOURCE_CUST_EN
 err_power_init:
 	fts_power_source_exit(ts_data);
@@ -1729,6 +1733,8 @@ err_fts_extra_proc_init_failed:
 
 #if FOCAL_LOCKDOWN
 err_lockdown_proc_init_failed:
+	if (gesture_initialized)
+		fts_gesture_exit(ts_data);
 	focal_lockdown_proc_deinit();
 	FTS_FUNC_EXIT();
 	return ret;

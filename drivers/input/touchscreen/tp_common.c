@@ -6,6 +6,7 @@
  */
 #include <linux/init.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
 #include <linux/input/tp_common.h>
@@ -15,16 +16,43 @@ EXPORT_SYMBOL_GPL(capacitive_keys_enabled);
 struct kobject *touchpanel_kobj;
 EXPORT_SYMBOL_GPL(touchpanel_kobj);
 
+static DEFINE_MUTEX(tp_common_lock);
+
 #define TS_ENABLE_FOPS(type)                                                   \
-	int tp_common_set_##type##_ops(struct tp_common_ops *ops)              \
+	static struct tp_common_ops *type##_ops;                                \
+	static struct kobj_attribute type##_attr =                              \
+		__ATTR(type, 0644, NULL, NULL);                                \
+	int tp_common_set_##type##_ops(struct tp_common_ops *ops)                \
 	{                                                                      \
-		static struct kobj_attribute kattr =                           \
-			__ATTR(type, (S_IWUSR | S_IRUGO), NULL, NULL);         \
-		kattr.show = ops->show;                                        \
-		kattr.store = ops->store;                                      \
-		return sysfs_create_file(touchpanel_kobj, &kattr.attr);        \
+		int ret = -EBUSY;                                              \
+		if (!ops)                                                     \
+			return -EINVAL;                                       \
+		mutex_lock(&tp_common_lock);                                   \
+		if (!type##_ops) {                                             \
+			type##_attr.show = ops->show;                          \
+			type##_attr.store = ops->store;                        \
+			ret = sysfs_create_file(touchpanel_kobj,                \
+					&type##_attr.attr);                   \
+			if (!ret)                                             \
+				type##_ops = ops;                             \
+		}                                                              \
+		mutex_unlock(&tp_common_lock);                                 \
+		return ret;                                                   \
 	}                                                                      \
-	EXPORT_SYMBOL_GPL(tp_common_set_##type##_ops)
+	EXPORT_SYMBOL_GPL(tp_common_set_##type##_ops);                           \
+	void tp_common_unset_##type##_ops(struct tp_common_ops *ops)             \
+	{                                                                      \
+		mutex_lock(&tp_common_lock);                                   \
+		if (ops && type##_ops == ops) {                                \
+			/* Removal drains active callbacks before owner teardown. */ \
+			sysfs_remove_file(touchpanel_kobj, &type##_attr.attr);  \
+			type##_ops = NULL;                                    \
+			type##_attr.show = NULL;                              \
+			type##_attr.store = NULL;                             \
+		}                                                              \
+		mutex_unlock(&tp_common_lock);                                 \
+	}                                                                      \
+	EXPORT_SYMBOL_GPL(tp_common_unset_##type##_ops)
 
 TS_ENABLE_FOPS(capacitive_keys);
 TS_ENABLE_FOPS(double_tap);

@@ -531,6 +531,9 @@ int fts_gesture_init(struct fts_ts_data *ts_data)
 int fts_gesture_exit(struct fts_ts_data *ts_data)
 {
 	FTS_FUNC_ENTER();
+#if IS_ENABLED(CONFIG_TOUCHSCREEN_TP_COMMON)
+	tp_common_unset_double_tap_ops(&double_tap_ops);
+#endif
 	sysfs_remove_group(&ts_data->dev->kobj, &fts_gesture_group);
 	FTS_FUNC_EXIT();
 	return 0;

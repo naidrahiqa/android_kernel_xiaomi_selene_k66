@@ -1942,13 +1942,6 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		input_set_capability(ts->input_dev, EV_KEY, gesture_key_array[retry]);
 	}
 	ts->input_dev->event = nvt_gesture_switch;
-#ifdef CONFIG_TOUCHSCREEN_COMMON
-	ret = tp_common_set_double_tap_ops(&double_tap_ops);
-	if (ret < 0) {
-		NVT_ERR("%s: Failed to create double_tap node err=%d\n",
-		__func__, ret);
-	}
-#endif
 #endif
 	input_set_capability(ts->input_dev, EV_KEY, 523);
 	sprintf(ts->phys, "input/ts");
@@ -2068,6 +2061,11 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 /*K19A coad for HQ-147450 by feiwen at 2021/7/23 start*/
 	is_nvt = 1;
 /*K19A coad for HQ-147450 by feiwen at 2021/7/23 end*/
+#if WAKEUP_GESTURE && defined(CONFIG_TOUCHSCREEN_COMMON)
+	ret = tp_common_set_double_tap_ops(&double_tap_ops);
+	if (ret < 0)
+		NVT_ERR("Failed to create double_tap node: %d\n", ret);
+#endif
 	/*BSP.TP add nvt_irq - 2020.11.11 - Start*/
 	ret = nvt_create_sysfs(client);
 	if (ret) {
@@ -2171,6 +2169,10 @@ return:
 static void nvt_ts_remove(struct spi_device *client)
 {
 	NVT_LOG("Removing driver...\n");
+#if WAKEUP_GESTURE && defined(CONFIG_TOUCHSCREEN_COMMON)
+	tp_common_unset_double_tap_ops(&double_tap_ops);
+#endif
+	is_nvt = 0;
 	/*BSP.TP add nvt_irq - 2020.11.11 - Start*/
 	nvt_remove_sysfs(client);
 	/*BSP.TP add nvt_irq - 2020.11.11 - End*/
@@ -2239,6 +2241,9 @@ static void nvt_ts_remove(struct spi_device *client)
 static void nvt_ts_shutdown(struct spi_device *client)
 {
 	NVT_LOG("Shutdown driver...\n");
+#if WAKEUP_GESTURE && defined(CONFIG_TOUCHSCREEN_COMMON)
+	tp_common_unset_double_tap_ops(&double_tap_ops);
+#endif
 
 	nvt_irq_enable(false);
 
