@@ -1,4 +1,5 @@
 {
+  "schema_version": 2,
   "reference": {
     "repository": "https://github.com/idkwhatismyname123/zpd1203-6.6.144.git",
     "commit": "e5e3c9c809b137b245f7d090020a82dfcbc59ec3",
@@ -43,7 +44,14 @@
       "commit": "0eb4c16595f38518e38a127a6d5ad30a76ff2b5b",
       "target": ".",
       "module": "wlan_drv_gen4m.ko",
-      "flags": ["CONFIG_MTK_COMBO_WIFI_HIF=axi", "WLAN_CHIP_ID=6768", "MTK_COMBO_CHIP=CONNAC", "MODULE_NAME=wlan_drv_gen4m", "CONFIG_MTK_WIFI_PRODUCT=y", "MTK_ANDROID_WMT=y", "MTK_ANDROID_EMI=y"]
+      "flags": ["CONFIG_MTK_COMBO_WIFI_HIF=axi", "WLAN_CHIP_ID=6768", "MTK_COMBO_CHIP=CONNAC", "MODULE_NAME=wlan_drv_gen4m", "CONFIG_MTK_WIFI_PRODUCT=y", "MTK_ANDROID_WMT=y", "MTK_ANDROID_EMI=y"],
+      "patches": [
+        {
+          "path": "patches/connectivity/gen4m-unsigned-tx-channel-ids.patch",
+          "sha256": "9e0449219d6f5a5827071fc9cad39007e240e4e9be220c9f00712a7e0a248e3b",
+          "files": ["mgmt/rlm_domain.c"]
+        }
+      ]
     },
     {
       "path": "gps",
