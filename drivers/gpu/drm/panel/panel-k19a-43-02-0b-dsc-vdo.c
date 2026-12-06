@@ -127,21 +127,28 @@ static bool lcm_is_inited_by_lk(void)
  * stage-1 ramdisk has no userspace to set brightness, so turn the
  * external backlight IC on at the first panel enable.
  */
-static void lcm_backlight_bringup(struct lcm *ctx)
+static int lcm_backlight_bringup(struct lcm *ctx)
 {
-	if (ctx->bl_on_done)
-		return;
-	ctx->bl_on_done = true;
+	int ret = -ENODEV;
+
+	if (ctx->backlight || ctx->bl_on_done)
+		return 0;
 
 #if IS_ENABLED(CONFIG_BACKLIGHT_LM3697)
-	if (lm3697_set_brightness(SELENE_BL_DEFAULT_LEVEL, 1) != -ENODEV)
-		return;
+	ret = lm3697_set_brightness(SELENE_BL_DEFAULT_LEVEL, 1);
+	if (!ret) {
+		ctx->bl_on_done = true;
+		return 0;
+	}
+	if (ret != -ENODEV)
+		return ret;
 #endif
 #if IS_ENABLED(CONFIG_BACKLIGHT_KTD3136)
-	if (ktd3137_brightness_set(SELENE_BL_DEFAULT_LEVEL, 1) != -ENODEV)
-		return;
+	ret = ktd3137_brightness_set(SELENE_BL_DEFAULT_LEVEL, 1);
 #endif
-	dev_info(ctx->dev, "no external backlight IC answered\n");
+	if (!ret)
+		ctx->bl_on_done = true;
+	return ret;
 }
 
 
@@ -358,6 +365,7 @@ static int lcm_prepare(struct drm_panel *panel)
 static int lcm_enable(struct drm_panel *panel)
 {
 	struct lcm *ctx = panel_to_lcm(panel);
+	int ret;
 
 	if (ctx->enabled)
 		return 0;
@@ -370,7 +378,9 @@ static int lcm_enable(struct drm_panel *panel)
 		backlight_update_status(ctx->backlight);
 	}
 
-	lcm_backlight_bringup(ctx);
+	ret = lcm_backlight_bringup(ctx);
+	if (ret)
+		return ret;
 	pr_info("selene-display: k19a enable done\n");
 
 	ctx->enabled = true;
