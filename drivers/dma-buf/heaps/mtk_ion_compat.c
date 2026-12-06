@@ -282,6 +282,246 @@ struct compat_ion_allocation_data {
 #define COMPAT_ION_IOC_ALLOC	_IOWR(ION_IOC_MAGIC, 0, \
 				      struct compat_ion_allocation_data)
 
+#ifdef CONFIG_COMPAT
+/* Layouts from 4.19 drivers/staging/android/mtk_ion/compat_ion.c. */
+struct compat_ion_custom_data {
+	compat_uint_t cmd;
+	compat_ulong_t arg;
+};
+
+union compat_ion_user_handle {
+	compat_int_t handle;
+	compat_uptr_t kernel_handle;
+};
+
+struct compat_ion_sys_cache_sync_param {
+	union compat_ion_user_handle h;
+	compat_uptr_t va;
+	compat_size_t size;
+	compat_uint_t sync_type;
+	compat_u64 iova;
+};
+
+struct compat_ion_sys_get_phys_param {
+	union compat_ion_user_handle h;
+	compat_uint_t phy_addr;
+	compat_size_t len;
+};
+
+struct compat_ion_dma_param {
+	union compat_ion_user_handle h;
+	compat_uptr_t va;
+	compat_size_t size;
+	compat_uint_t dma_type;
+	compat_uint_t dma_dir;
+};
+
+struct compat_ion_sys_data {
+	compat_uint_t sys_cmd;
+	union {
+		struct compat_ion_sys_cache_sync_param cache_sync_param;
+		struct compat_ion_sys_get_phys_param get_phys_param;
+		struct ion_sys_get_client_param get_client_param;
+		struct ion_sys_client_name client_name_param;
+		struct compat_ion_dma_param dma_param;
+	};
+};
+
+struct compat_ion_mm_config_buf_param {
+	union compat_ion_user_handle h;
+	compat_uint_t module_id;
+	compat_uint_t security;
+	compat_uint_t coherent;
+	compat_uint_t reserve_iova_start;
+	compat_uint_t reserve_iova_end;
+};
+
+struct compat_ion_mm_buf_debug_info {
+	union compat_ion_user_handle h;
+	char dbg_name[ION_MM_DBG_NAME_LEN];
+	compat_uint_t value1;
+	compat_uint_t value2;
+	compat_uint_t value3;
+	compat_uint_t value4;
+};
+
+struct compat_ion_mm_sf_buf_info {
+	union compat_ion_user_handle h;
+	compat_uint_t info[ION_MM_SF_BUF_INFO_LEN];
+};
+
+struct compat_ion_mm_pool_info {
+	compat_size_t len;
+	compat_size_t align;
+	compat_uint_t heap_id_mask;
+	compat_uint_t flags;
+	compat_int_t ret;
+};
+
+struct compat_ion_mm_get_iova_param {
+	union compat_ion_user_handle h;
+	compat_uint_t module_id;
+	compat_uint_t security;
+	compat_uint_t coherent;
+	compat_uint_t reserve_iova_start;
+	compat_uint_t reserve_iova_end;
+	compat_u64 phy_addr;
+	compat_size_t len;
+};
+
+struct compat_ion_mm_data {
+	compat_uint_t mm_cmd;
+	union {
+		struct compat_ion_mm_config_buf_param config_buffer_param;
+		struct compat_ion_mm_buf_debug_info buf_debug_info_param;
+		struct compat_ion_mm_sf_buf_info sf_buf_info_param;
+		struct compat_ion_mm_pool_info pool_info_param;
+		struct compat_ion_mm_get_iova_param get_phys_param;
+	};
+};
+
+#define COMPAT_ION_IOC_CUSTOM	_IOWR(ION_IOC_MAGIC, 6, \
+				      struct compat_ion_custom_data)
+
+static int ion_compat_get_sys_data(struct ion_sys_data *data, void __user *arg)
+{
+	struct compat_ion_sys_data data32;
+
+	if (copy_from_user(&data32, arg, sizeof(data32)))
+		return -EFAULT;
+	memset(data, 0, sizeof(*data));
+	data->sys_cmd = data32.sys_cmd;
+	switch (data->sys_cmd) {
+	case ION_SYS_CACHE_SYNC:
+		data->cache_sync_param.h.handle = data32.cache_sync_param.h.handle;
+		data->cache_sync_param.va = (unsigned long)compat_ptr(data32.cache_sync_param.va);
+		data->cache_sync_param.size = data32.cache_sync_param.size;
+		data->cache_sync_param.sync_type = data32.cache_sync_param.sync_type;
+		data->cache_sync_param.iova = data32.cache_sync_param.iova;
+		break;
+	case ION_SYS_DMA_OP:
+		data->dma_param.h.handle = data32.dma_param.h.handle;
+		data->dma_param.va = (unsigned long)compat_ptr(data32.dma_param.va);
+		data->dma_param.size = data32.dma_param.size;
+		data->dma_param.dma_type = data32.dma_param.dma_type;
+		data->dma_param.dma_dir = data32.dma_param.dma_dir;
+		break;
+	case ION_SYS_GET_PHYS:
+		data->get_phys_param.h.handle = data32.get_phys_param.h.handle;
+		break;
+	case ION_SYS_SET_CLIENT_NAME:
+		data->client_name_param = data32.client_name_param;
+		break;
+	case ION_SYS_GET_CLIENT:
+	case ION_SYS_SET_HANDLE_BACKTRACE:
+		break;
+	default:
+		return -ENOTTY;
+	}
+	return 0;
+}
+
+static int ion_compat_put_sys_data(void __user *arg, const struct ion_sys_data *data)
+{
+	struct compat_ion_sys_data __user *data32 = arg;
+
+	if (data->sys_cmd == ION_SYS_GET_PHYS) {
+		if (data->get_phys_param.phy_addr > U32_MAX ||
+		    data->get_phys_param.len > U32_MAX)
+			return -EOVERFLOW;
+		if (put_user(data->get_phys_param.phy_addr, &data32->get_phys_param.phy_addr) ||
+		    put_user(data->get_phys_param.len, &data32->get_phys_param.len))
+			return -EFAULT;
+	} else if (data->sys_cmd == ION_SYS_GET_CLIENT) {
+		if (put_user(data->get_client_param.client, &data32->get_client_param.client))
+			return -EFAULT;
+	}
+	return 0;
+}
+
+static int ion_compat_get_mm_data(struct ion_mm_data *data, void __user *arg)
+{
+	struct compat_ion_mm_data data32;
+
+	if (copy_from_user(&data32, arg, sizeof(data32)))
+		return -EFAULT;
+	memset(data, 0, sizeof(*data));
+	data->mm_cmd = data32.mm_cmd;
+	switch (data->mm_cmd) {
+	case ION_MM_CONFIG_BUFFER:
+	case ION_MM_CONFIG_BUFFER_EXT:
+		data->config_buffer_param.h.handle = data32.config_buffer_param.h.handle;
+		data->config_buffer_param.module_id = data32.config_buffer_param.module_id;
+		data->config_buffer_param.security = data32.config_buffer_param.security;
+		data->config_buffer_param.coherent = data32.config_buffer_param.coherent;
+		data->config_buffer_param.reserve_iova_start =
+			data32.config_buffer_param.reserve_iova_start;
+		data->config_buffer_param.reserve_iova_end =
+			data32.config_buffer_param.reserve_iova_end;
+		break;
+	case ION_MM_GET_IOVA:
+	case ION_MM_GET_IOVA_EXT:
+		data->get_phys_param.h.handle = data32.get_phys_param.h.handle;
+		data->get_phys_param.module_id = data32.get_phys_param.module_id;
+		data->get_phys_param.security = data32.get_phys_param.security;
+		data->get_phys_param.coherent = data32.get_phys_param.coherent;
+		data->get_phys_param.reserve_iova_start = data32.get_phys_param.reserve_iova_start;
+		data->get_phys_param.reserve_iova_end = data32.get_phys_param.reserve_iova_end;
+		break;
+	case ION_MM_SET_DEBUG_INFO:
+	case ION_MM_GET_DEBUG_INFO:
+	case ION_MM_SET_SF_BUF_INFO:
+	case ION_MM_GET_SF_BUF_INFO:
+	case ION_MM_ACQ_CACHE_POOL:
+	case ION_MM_QRY_CACHE_POOL:
+		/* Native handling only consumes the command for these operations. */
+		break;
+	default:
+		return -ENOTTY;
+	}
+	return 0;
+}
+
+static int ion_compat_put_mm_data(void __user *arg, const struct ion_mm_data *data)
+{
+	struct compat_ion_mm_data __user *data32 = arg;
+
+	switch (data->mm_cmd) {
+	case ION_MM_GET_IOVA:
+	case ION_MM_GET_IOVA_EXT:
+		if (data->get_phys_param.len > U32_MAX)
+			return -EOVERFLOW;
+		if (put_user(data->get_phys_param.phy_addr, &data32->get_phys_param.phy_addr) ||
+		    put_user(data->get_phys_param.len, &data32->get_phys_param.len))
+			return -EFAULT;
+		break;
+	case ION_MM_GET_DEBUG_INFO:
+		if (copy_to_user(data32->buf_debug_info_param.dbg_name,
+				data->buf_debug_info_param.dbg_name, ION_MM_DBG_NAME_LEN) ||
+		    put_user(data->buf_debug_info_param.value1,
+			     &data32->buf_debug_info_param.value1) ||
+		    put_user(data->buf_debug_info_param.value2,
+			     &data32->buf_debug_info_param.value2) ||
+		    put_user(data->buf_debug_info_param.value3,
+			     &data32->buf_debug_info_param.value3) ||
+		    put_user(data->buf_debug_info_param.value4,
+			     &data32->buf_debug_info_param.value4))
+			return -EFAULT;
+		break;
+	case ION_MM_GET_SF_BUF_INFO:
+		if (copy_to_user(data32->sf_buf_info_param.info,
+				data->sf_buf_info_param.info, sizeof(data->sf_buf_info_param.info)))
+			return -EFAULT;
+		break;
+	case ION_MM_QRY_CACHE_POOL:
+		if (put_user(data->pool_info_param.ret, &data32->pool_info_param.ret))
+			return -EFAULT;
+		break;
+	}
+	return 0;
+}
+#endif
+
 /* The heaps of the 4.19 kernel, and the DMA-BUF heaps that replace them */
 
 struct ion_compat_heap {
@@ -743,13 +983,19 @@ static int ion_compat_heap_query(struct ion_heap_query *query)
 }
 
 static int ion_compat_sys_cmd(struct ion_compat_client *client,
-			      void __user *arg)
+			      void __user *arg, bool compat)
 {
 	struct ion_sys_data data;
 	int ret = 0;
 
-	if (copy_from_user(&data, arg, sizeof(data)))
-		return -EFAULT;
+#ifdef CONFIG_COMPAT
+	if (compat)
+		ret = ion_compat_get_sys_data(&data, arg);
+	else
+#endif
+		ret = copy_from_user(&data, arg, sizeof(data)) ? -EFAULT : 0;
+	if (ret)
+		return ret;
 
 	switch (data.sys_cmd) {
 	case ION_SYS_CACHE_SYNC: {
@@ -817,6 +1063,10 @@ static int ion_compat_sys_cmd(struct ion_compat_client *client,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_COMPAT
+	if (compat)
+		return ion_compat_put_sys_data(arg, &data);
+#endif
 	if (copy_to_user(arg, &data, sizeof(data)))
 		ret = -EFAULT;
 
@@ -824,12 +1074,19 @@ static int ion_compat_sys_cmd(struct ion_compat_client *client,
 }
 
 static int ion_compat_mm_cmd(struct ion_compat_client *client,
-			     void __user *arg)
+			     void __user *arg, bool compat)
 {
 	struct ion_mm_data data;
+	int ret;
 
-	if (copy_from_user(&data, arg, sizeof(data)))
-		return -EFAULT;
+#ifdef CONFIG_COMPAT
+	if (compat)
+		ret = ion_compat_get_mm_data(&data, arg);
+	else
+#endif
+		ret = copy_from_user(&data, arg, sizeof(data)) ? -EFAULT : 0;
+	if (ret)
+		return ret;
 
 	switch (data.mm_cmd) {
 	case ION_MM_CONFIG_BUFFER:
@@ -882,6 +1139,10 @@ static int ion_compat_mm_cmd(struct ion_compat_client *client,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_COMPAT
+	if (compat)
+		return ion_compat_put_mm_data(arg, &data);
+#endif
 	if (copy_to_user(arg, &data, sizeof(data)))
 		return -EFAULT;
 
@@ -895,9 +1156,9 @@ static int ion_compat_custom(struct ion_compat_client *client,
 
 	switch (data->cmd) {
 	case ION_CMD_SYSTEM:
-		return ion_compat_sys_cmd(client, arg);
+		return ion_compat_sys_cmd(client, arg, false);
 	case ION_CMD_MULTIMEDIA:
-		return ion_compat_mm_cmd(client, arg);
+		return ion_compat_mm_cmd(client, arg, false);
 	default:
 		return -EINVAL;
 	}
@@ -975,10 +1236,23 @@ static long ion_compat_compat_ioctl(struct file *file, unsigned int cmd,
 {
 	struct ion_compat_client *client = file->private_data;
 	struct compat_ion_allocation_data data;
+	struct compat_ion_custom_data custom;
 	void __user *uarg = compat_ptr(arg);
 	int ret;
 
 	switch (cmd) {
+	case COMPAT_ION_IOC_CUSTOM:
+		if (copy_from_user(&custom, uarg, sizeof(custom)))
+			return -EFAULT;
+		switch (custom.cmd) {
+		case ION_CMD_SYSTEM:
+			return ion_compat_sys_cmd(client, compat_ptr(custom.arg), true);
+		case ION_CMD_MULTIMEDIA:
+			return ion_compat_mm_cmd(client, compat_ptr(custom.arg), true);
+		default:
+			pr_info_ratelimited("unsupported 32-bit custom command %u\n", custom.cmd);
+			return -ENOTTY;
+		}
 	case COMPAT_ION_IOC_ALLOC:
 		if (copy_from_user(&data, uarg, sizeof(data)))
 			return -EFAULT;
@@ -999,7 +1273,6 @@ static long ion_compat_compat_ioctl(struct file *file, unsigned int cmd,
 		/* These have the same layout for 32-bit user space. */
 		return ion_compat_ioctl(file, cmd, (unsigned long)uarg);
 	default:
-		/* The MediaTek custom commands have no 32-bit layout here. */
 		return -ENOTTY;
 	}
 }
