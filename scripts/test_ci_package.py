@@ -119,6 +119,21 @@ class BuildGateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "build ID mismatch"):
                 PACKAGE.debug_inputs(workspace, workspace / "dist")
 
+    def test_config_fragments_have_no_duplicate_symbols(self):
+        fragments = Path(__file__).parents[1] / "kernel/configs/vendor"
+        for name in ("selene.config", "selene-connectivity.config"):
+            seen = {}
+            for lineno, line in enumerate((fragments / name).read_text().splitlines(), 1):
+                line = line.strip()
+                if line.startswith("CONFIG_") and "=" in line:
+                    key = line.split("=", 1)[0]
+                elif line.startswith("# CONFIG_") and line.endswith(" is not set"):
+                    key = line[2:-len(" is not set")]
+                else:
+                    continue
+                self.assertNotIn(key, seen, f"{name}:{lineno}: duplicate {key} (first at {seen.get(key)})")
+                seen[key] = lineno
+
     def test_effective_config_rejects_silent_drift_and_wrong_chip(self):
         fragment = Path(__file__).parents[1] / "kernel/configs/vendor/selene-connectivity.config"
         connectivity = CONFIG.read_config(fragment.read_text())
