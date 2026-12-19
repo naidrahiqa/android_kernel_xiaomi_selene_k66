@@ -3706,6 +3706,20 @@ static void mtk_dsi_cmdq_poll(struct mtk_ddp_comp *comp,
 				  reg, mask, 0xFFFF, gpr);
 }
 
+static void mtk_dsi_cmdq_poll_block(struct mtk_ddp_comp *comp,
+			      struct cmdq_pkt *handle, unsigned int reg,
+			      unsigned int val, unsigned int mask)
+{
+	u16 gpr;
+
+	if (handle == NULL)
+		DDPPR_ERR("%s no cmdq handle\n", __func__);
+
+	gpr = mtk_get_gpr(comp, handle);
+
+	cmdq_pkt_poll(handle, NULL, val, reg, mask, gpr);
+}
+
 s32 mtk_dsi_poll_for_idle(struct mtk_dsi *dsi, struct cmdq_pkt *handle)
 {
 	unsigned int loop_cnt = 0;
@@ -5632,10 +5646,27 @@ static unsigned int panel_connection_from_atag(void)
 			chosen_node,
 			"atag,videolfb",
 			(int *)&size);
-		if (videolfb_tag)
-			return (videolfb_tag->islcmfound & 0xFFFF);
+		if (videolfb_tag) {
+			unsigned int connected = videolfb_tag->islcmfound & 0xFFFF;
+
+			of_node_put(chosen_node);
+			return connected;
+		}
+
+		{
+			u32 connected;
+
+			if (!of_property_read_u32(chosen_node,
+					"atag,videolfb-islcmfound", &connected)) {
+				connected &= 0xFFFF;
+
+				of_node_put(chosen_node);
+				return connected;
+			}
+		}
 
 		DDPINFO("[DT][videolfb] videolfb_tag not found\n");
+		of_node_put(chosen_node);
 	} else {
 		DDPINFO("[DT][videolfb] of_chosen not found\n");
 	}
@@ -7969,6 +8000,11 @@ static void mtk_dsi_clk_change(struct mtk_dsi *dsi, int en)
 			mtk_crtc->gce_obj.client[CLIENT_CFG]);
 
 	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO) {
+		if (dsi->data_phy_cycle == 0) {
+			mtk_dsi_phy_timconfig(dsi, cmdq_handle);
+			if (dsi->slave_dsi)
+				mtk_dsi_phy_timconfig(dsi->slave_dsi, cmdq_handle);
+		}
 		mtk_dsi_calc_vdo_timing(dsi);
 		cmdq_pkt_wait_no_clear(cmdq_handle,
 			mtk_crtc->gce_obj.event[EVENT_CMD_EOF]);
@@ -8952,7 +8988,7 @@ void mipi_dsi_dcs_write_gce(struct mtk_dsi *dsi, struct cmdq_pkt *handle,
 			VM_CMD_START);
 
 		/* poll VM cmd done */
-		mtk_dsi_cmdq_poll(&dsi->ddp_comp, handle,
+		mtk_dsi_cmdq_poll_block(&dsi->ddp_comp, handle,
 			dsi->ddp_comp.regs_pa + DSI_INTSTA,
 			VM_CMD_DONE_INT_EN, VM_CMD_DONE_INT_EN);
 	}

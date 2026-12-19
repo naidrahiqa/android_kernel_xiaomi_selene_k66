@@ -283,10 +283,15 @@ static int mtk_fbdev_probe(struct drm_fb_helper *helper,
 			return PTR_ERR(mtk_gem);
 	} else {
 		mode.width = ALIGN_TO_32(sizes->surface_width);
-		/* LK pre-allocate triple buffer */
+		/* Use up to three surfaces without exceeding LK's reserved VRAM. */
 		mode.height = ALIGN_TO_32(sizes->surface_height) * 3;
 		mode.pitches[0] =
 			ALIGN_TO_32(sizes->surface_width) * bytes_per_pixel;
+		if (mode.pitches[0] &&
+		    vramsize / mode.pitches[0] < mode.height)
+			mode.height = vramsize / mode.pitches[0];
+		if (mode.height < sizes->surface_height)
+			return -EINVAL;
 		size = mode.pitches[0] * mode.height;
 		mtk_gem = mtk_drm_fb_gem_insert(dev, size, fb_base, vramsize);
 		if (IS_ERR(mtk_gem))
@@ -347,35 +352,6 @@ static const struct drm_fb_helper_funcs mtk_drm_fb_helper_funcs = {
 	.fb_probe = mtk_fbdev_probe,
 };
 
-static int mtk_drm_fb_add_one_connector(struct drm_device *dev,
-	struct drm_fb_helper *helper)
-{
-	struct drm_connector *connector;
-	struct drm_connector_list_iter conn_iter;
-	struct drm_encoder *encoder = 0;
-	const struct drm_connector_helper_funcs *helper_private;
-	int ret = 0;
-
-	drm_connector_list_iter_begin(dev, &conn_iter);
-	drm_for_each_connector_iter(connector, &conn_iter) {
-		helper_private = connector->helper_private;
-		if (helper_private->best_encoder)
-			encoder = helper_private->best_encoder(connector);
-		else {
-			encoder = drm_encoder_find(connector->dev, NULL,
-				0);
-		}
-		if (encoder && (encoder->possible_crtcs & 0x1)) {
-			//ret = drm_fb_helper_add_one_connector(
-			//	helper, connector);
-			break;
-		}
-	}
-	drm_connector_list_iter_end(&conn_iter);
-
-	return ret;
-}
-
 int mtk_fbdev_init(struct drm_device *dev)
 {
 	struct mtk_drm_private *priv = dev->dev_private;
@@ -397,13 +373,6 @@ int mtk_fbdev_init(struct drm_device *dev)
 		goto fini;
 	}
 	pr_info("selene-display: fbdev helper init done\n");
-
-	ret = mtk_drm_fb_add_one_connector(dev, helper);
-	if (ret) {
-		dev_err(dev->dev, "failed to add connectors, %d\n", ret);
-		goto fini;
-	}
-	pr_info("selene-display: fbdev connector added, calling initial_config\n");
 
 	ret = drm_fb_helper_initial_config(helper);
 	if (ret) {

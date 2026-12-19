@@ -1987,6 +1987,8 @@ static void mtk_atomic_check_res_scaling(struct mtk_drm_crtc *mtk_crtc,
 				__func__, mode->hdisplay, mode->vdisplay,
 				mtk_crtc->scaling_ctx.scaling_mode->hdisplay,
 				mtk_crtc->scaling_ctx.scaling_mode->vdisplay);
+		} else {
+			DDPPR_ERR("error fail:%s invalid scaling_mode\n", __func__);
 		}
 	} else {
 		mtk_crtc->scaling_ctx.scaling_en = false;
@@ -2030,6 +2032,9 @@ static void mtk_atomic_check_res_switch(struct mtk_drm_private *private,
 
 			if ((mode->hdisplay == old_mode->hdisplay) &&
 				(mode->vdisplay == old_mode->vdisplay))
+				return;
+
+			if (!mtk_crtc->scaling_ctx.scaling_mode)
 				return;
 
 			DDPMSG("%s++ resolution switch:%dx%d->%dx%d,fps:%d->%d\n", __func__,
@@ -8212,11 +8217,31 @@ int _parse_tag_videolfb(unsigned int *vramsize, phys_addr_t *fb_base,
 				*fps = 6000;
 			of_node_put(chosen_node);
 			goto found;
-		} else {
-			of_node_put(chosen_node);
-			DDPINFO("[DT][videolfb] videolfb_tag not found\n");
-			return -1;
 		}
+
+		/* Newer LK/DTB pairs export the same tag as scalar properties. */
+		{
+			u32 fb_base_l, fb_base_h = 0;
+
+			if (!of_property_read_u32(chosen_node,
+					"atag,videolfb-vramSize", vramsize) &&
+				!of_property_read_u32(chosen_node,
+					"atag,videolfb-fb_base_l", &fb_base_l)) {
+				of_property_read_u32(chosen_node,
+					"atag,videolfb-fb_base_h", &fb_base_h);
+				*fb_base = (phys_addr_t)fb_base_l |
+					((phys_addr_t)fb_base_h << 32);
+				if (of_property_read_u32(chosen_node,
+						"atag,videolfb-fps", fps) || !*fps)
+					*fps = 6000;
+				of_node_put(chosen_node);
+				goto found;
+			}
+		}
+
+		of_node_put(chosen_node);
+		DDPINFO("[DT][videolfb] videolfb_tag not found\n");
+		return -1;
 	} else {
 		DDPINFO("[DT][videolfb] of_chosen not found\n");
 		return -1;
@@ -8247,10 +8272,27 @@ unsigned int mtk_disp_num_from_atag(void)
 			chosen_node,
 			"atag,videolfb",
 			(int *)&size);
-		if (videolfb_tag)
-			return ((videolfb_tag->islcmfound >> 16) & 0xFFFF);
+		if (videolfb_tag) {
+			unsigned int connected = (videolfb_tag->islcmfound >> 16) & 0xFFFF;
+
+			of_node_put(chosen_node);
+			return connected;
+		}
+
+		{
+			u32 connected;
+
+			if (!of_property_read_u32(chosen_node,
+					"atag,videolfb-islcmfound", &connected)) {
+				connected &= 0xFFFF;
+
+				of_node_put(chosen_node);
+				return connected;
+			}
+		}
 
 		DDPINFO("[DT][videolfb] videolfb_tag not found\n");
+		of_node_put(chosen_node);
 	} else {
 		DDPINFO("[DT][videolfb] of_chosen not found\n");
 	}

@@ -9264,6 +9264,11 @@ int mtk_crtc_fill_fb_para(struct mtk_drm_crtc *mtk_crtc)
 		fb_info->width = ALIGN_TO_32(mtk_crtc->base.mode.hdisplay);
 		fb_info->height = ALIGN_TO_32(mtk_crtc->base.mode.vdisplay) * 3;
 		fb_info->pitch = fb_info->width * 4;
+		if (fb_info->pitch &&
+		    vramsize / fb_info->pitch < fb_info->height)
+			fb_info->height = vramsize / fb_info->pitch;
+		if (fb_info->height < mtk_crtc->base.mode.vdisplay)
+			return -EINVAL;
 		fb_info->size = fb_info->pitch * fb_info->height;
 
 		mtk_gem = mtk_drm_fb_gem_insert(mtk_crtc->base.dev,
