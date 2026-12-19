@@ -3,7 +3,12 @@
   "reference": {
     "repository": "https://github.com/idkwhatismyname123/zpd1203-6.6.144.git",
     "commit": "e5e3c9c809b137b245f7d090020a82dfcbc59ec3",
-    "paths": ["README.md", "BUILD.md", "scripts/build_modules.sh", "scripts/verify_build.sh"]
+    "paths": [
+      "README.md",
+      "BUILD.md",
+      "scripts/build_modules.sh",
+      "scripts/verify_build.sh"
+    ]
   },
   "sources": [
     {
@@ -20,7 +25,9 @@
       "commit": "0fd4f365ead416b9b1996c4d0e684beceda6993b",
       "target": ".",
       "module": "wmt_drv.ko",
-      "flags": ["MTK_CONSYS_ADIE=MT6631"]
+      "flags": [
+        "MTK_CONSYS_ADIE=MT6631"
+      ]
     },
     {
       "path": "bt/mt66xx",
@@ -28,7 +35,9 @@
       "commit": "95859aaae7f43258fcdcd4f8fd87ba7c5a169be0",
       "target": "wmt",
       "module": "bt_drv_connac1x.ko",
-      "flags": ["BT_PLATFORM=connac1x"]
+      "flags": [
+        "BT_PLATFORM=connac1x"
+      ]
     },
     {
       "path": "wlan/adaptor",
@@ -36,7 +45,11 @@
       "commit": "48e9f37a18b7f9b0cc92a5b0bf401dded8f3d84a",
       "target": ".",
       "module": "wmt_chrdev_wifi.ko",
-      "flags": ["CONNAC_VER=1_0", "MODULE_NAME=wmt_chrdev_wifi", "WLAN_BUILD_COMMON=1"]
+      "flags": [
+        "CONNAC_VER=1_0",
+        "MODULE_NAME=wmt_chrdev_wifi",
+        "WLAN_BUILD_COMMON=1"
+      ]
     },
     {
       "path": "wlan/core/gen4m",
@@ -44,12 +57,22 @@
       "commit": "0eb4c16595f38518e38a127a6d5ad30a76ff2b5b",
       "target": ".",
       "module": "wlan_drv_gen4m.ko",
-      "flags": ["CONFIG_MTK_COMBO_WIFI_HIF=axi", "WLAN_CHIP_ID=6768", "MTK_COMBO_CHIP=CONNAC", "MODULE_NAME=wlan_drv_gen4m", "CONFIG_MTK_WIFI_PRODUCT=y", "MTK_ANDROID_WMT=y", "MTK_ANDROID_EMI=y"],
+      "flags": [
+        "CONFIG_MTK_COMBO_WIFI_HIF=axi",
+        "WLAN_CHIP_ID=6768",
+        "MTK_COMBO_CHIP=CONNAC",
+        "MODULE_NAME=wlan_drv_gen4m",
+        "CONFIG_MTK_WIFI_PRODUCT=y",
+        "MTK_ANDROID_WMT=y",
+        "MTK_ANDROID_EMI=y"
+      ],
       "patches": [
         {
           "path": "patches/connectivity/gen4m-unsigned-tx-channel-ids.patch",
           "sha256": "9e0449219d6f5a5827071fc9cad39007e240e4e9be220c9f00712a7e0a248e3b",
-          "files": ["mgmt/rlm_domain.c"]
+          "files": [
+            "mgmt/rlm_domain.c"
+          ]
         }
       ]
     },
@@ -59,7 +82,16 @@
       "commit": "4d50acbed0c68a355106f67f8e3304f0b5846b22",
       "target": ".",
       "module": "gps_drv.ko",
-      "flags": []
+      "flags": [],
+      "patches": [
+        {
+          "path": "patches/connectivity/gps-modular-config.patch",
+          "sha256": "bc233f68a2815c97da7a96cfc8e5c5862fcc9b70f20b14947fb3a75ad9fc0c2f",
+          "files": [
+            "Makefile"
+          ]
+        }
+      ]
     },
     {
       "path": "fmradio",
@@ -73,9 +105,27 @@
   "userspace": {
     "status": "Kernel delivery contract only; vendor firmware/HAL/runtime validation belongs to the boot+vendor packager.",
     "platform": "MT6768 CONNAC 1.0 / soc1_0, MT6631 FM",
-    "device_nodes": ["/dev/stpwmt", "/dev/wmtWifi", "/dev/stpbt", "/dev/stpgps", "/dev/fm"],
-    "firmware": ["WMT_SOC.cfg", "SoC-specific WMT patch selected by wmt_loader/wmt_launcher", "WIFI_RAM_CODE_soc1_0*", "mt6631_fm_v*_patch.bin", "mt6631_fm_v*_coeff.bin"],
-    "services": ["matching MediaTek wmt_loader/wmt_launcher", "CONNAC1 Wi-Fi HAL/supplicant", "STP Bluetooth HAL", "STP GNSS/MNL HAL", "MT6631 FM userspace"],
+    "device_nodes": [
+      "/dev/stpwmt",
+      "/dev/wmtWifi",
+      "/dev/stpbt",
+      "/dev/stpgps",
+      "/dev/fm"
+    ],
+    "firmware": [
+      "WMT_SOC.cfg",
+      "SoC-specific WMT patch selected by wmt_loader/wmt_launcher",
+      "WIFI_RAM_CODE_soc1_0*",
+      "mt6631_fm_v*_patch.bin",
+      "mt6631_fm_v*_coeff.bin"
+    ],
+    "services": [
+      "matching MediaTek wmt_loader/wmt_launcher",
+      "CONNAC1 Wi-Fi HAL/supplicant",
+      "STP Bluetooth HAL",
+      "STP GNSS/MNL HAL",
+      "MT6631 FM userspace"
+    ],
     "gps_emi_offload": "disabled: legacy mt_emi_api.h and MACH_MT6768 integration are absent",
     "firmware_bundled": false
   }
