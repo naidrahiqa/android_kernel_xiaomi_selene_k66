@@ -233,11 +233,10 @@ out_free_chip:
 	kfree(chip_data);
 	return ret;
 }
+#if !defined(MODULE)
 IRQCHIP_PLATFORM_DRIVER_BEGIN(mtk_sysirq)
 IRQCHIP_MATCH("mediatek,mt6577-sysirq", mtk_sysirq_of_init)
 IRQCHIP_PLATFORM_DRIVER_END(mtk_sysirq)
-
-#if !defined(MODULE)
 IRQCHIP_DECLARE(mtk_sysirq, "mediatek,mt6577-sysirq", mtk_sysirq_of_init);
 #else
 static int __init mtk_sysirq_module_init(void)
