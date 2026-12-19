@@ -12,6 +12,8 @@ subdir-ccflags-y += -Werror \
 
 obj-y += drivers/memory/
 
+obj-y += drivers/irqchip/
+
 obj-y += drivers/iio/adc/
 
 obj-y += drivers/mfd/
@@ -54,7 +56,6 @@ obj-y += drivers/rpmsg/
 
 obj-y += drivers/input/keyboard/
 
-obj-$(CONFIG_MTK_FINGERPRINT_SUPPORT) += drivers/input/fingerprint/
 
 obj-y += drivers/phy/mediatek/
 
