@@ -530,7 +530,7 @@ aliases {
 			 * node, so the kernel only sees what is described here.
 			 * mtk_dsi picks the child whose lk-lcm-name matches the
 			 * LCM_name LK put in bootargs; the of_graph link points
-			 * at the physical 43_02_0b panel as the default.
+			 * at the physical 43_02_0b panel (panel2@1) as the default.
 			 */
 			panel1@0 {
 				compatible = "k19a_36_02_0a_dsc_vdo,lcm";
@@ -538,6 +538,11 @@ aliases {
 				reg = <0>;
 				reset-gpios = <&pio 45 0>;
 				bias-gpios = <&pio 165 0>, <&pio 169 0>;
+				port {
+					panel_in1: endpoint {
+						remote-endpoint = <&dsi_out>;
+					};
+				};
 			};
 
 			panel2@1 {
@@ -547,7 +552,7 @@ aliases {
 				reset-gpios = <&pio 45 0>;
 				bias-gpios = <&pio 165 0>, <&pio 169 0>;
 				port {
-					panel_in1: endpoint {
+					panel_in2: endpoint {
 						remote-endpoint = <&dsi_out>;
 					};
 				};
@@ -559,12 +564,17 @@ aliases {
 				reg = <2>;
 				reset-gpios = <&pio 45 0>;
 				bias-gpios = <&pio 165 0>, <&pio 169 0>;
+				port {
+					panel_in3: endpoint {
+						remote-endpoint = <&dsi_out>;
+					};
+				};
 			};
 
 			ports {
 				port {
 					dsi_out: endpoint {
-						remote-endpoint = <&panel_in1>;
+						remote-endpoint = <&panel_in2>;
 					};
 				};
 			};
