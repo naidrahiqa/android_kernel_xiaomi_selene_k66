@@ -254,6 +254,9 @@ static inline int32_t spi_read_write(struct spi_device *client, uint8_t *buf, si
 		.len    = len,
 	};
 
+	if (!len || len > NVT_TRANSFER_LEN)
+		return -EINVAL;
+
 	memset(ts->xbuf, 0, len + DUMMY_BYTES);
 	memcpy(ts->xbuf, buf, len);
 
@@ -799,6 +802,7 @@ static ssize_t nvt_flash_read(struct file *file, char __user *buff, size_t count
 	int32_t retries = 0;
 	int8_t spi_wr = 0;
 	uint8_t *buf;
+	uint32_t transfer_len;
 
 	if ((count > NVT_TRANSFER_LEN + 3) || (count < 3)) {
 		NVT_ERR("invalid transfer len!\n");
@@ -828,6 +832,15 @@ static ssize_t nvt_flash_read(struct file *file, char __user *buff, size_t count
 		goto out;
 	}
 
+	transfer_len = ((str[0] & 0x7F) << 8) | str[1];
+	if (!transfer_len || transfer_len > NVT_TRANSFER_LEN ||
+		transfer_len > count - 2) {
+		NVT_ERR("invalid transfer payload length: %u/%zu\n",
+			transfer_len, count - 2);
+		ret = -EINVAL;
+		goto out;
+	}
+
 #if NVT_TOUCH_ESD_PROTECT
 	/*
 	 * stop esd check work to avoid case that 0x77 report righ after here to enable esd check again
@@ -838,11 +851,11 @@ static ssize_t nvt_flash_read(struct file *file, char __user *buff, size_t count
 #endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	spi_wr = str[0] >> 7;
-	memcpy(buf, str+2, ((str[0] & 0x7F) << 8) | str[1]);
+	memcpy(buf, str + 2, transfer_len);
 
 	if (spi_wr == NVTWRITE) {	//SPI write
 		while (retries < 20) {
-			ret = CTP_SPI_WRITE(ts->client, buf, ((str[0] & 0x7F) << 8) | str[1]);
+			ret = CTP_SPI_WRITE(ts->client, buf, transfer_len);
 			if (!ret)
 				break;
 			else
@@ -858,7 +871,7 @@ static ssize_t nvt_flash_read(struct file *file, char __user *buff, size_t count
 		}
 	} else if (spi_wr == NVTREAD) {	//SPI read
 		while (retries < 20) {
-			ret = CTP_SPI_READ(ts->client, buf, ((str[0] & 0x7F) << 8) | str[1]);
+			ret = CTP_SPI_READ(ts->client, buf, transfer_len);
 			if (!ret)
 				break;
 			else
@@ -867,7 +880,8 @@ static ssize_t nvt_flash_read(struct file *file, char __user *buff, size_t count
 			retries++;
 		}
 
-		memcpy(str+2, buf, ((str[0] & 0x7F) << 8) | str[1]);
+		if (retries < 20)
+			memcpy(str + 2, buf, transfer_len);
 		// copy buff to user if spi transfer
 		if (retries < 20) {
 			if (copy_to_user(buff, str, count)) {
@@ -1791,7 +1805,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		goto err_malloc_xbuf;
 	}
 
-	ts->rbuf = (uint8_t *)kzalloc(NVT_READ_LEN, GFP_KERNEL);
+	ts->rbuf = (uint8_t *)kzalloc((NVT_TRANSFER_LEN + 1 + DUMMY_BYTES),
+				      GFP_KERNEL);
 	if (ts->rbuf == NULL) {
 		NVT_ERR("kzalloc for rbuf failed!\n");
 		ret = -ENOMEM;
