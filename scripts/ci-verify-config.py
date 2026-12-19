@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject silent olddefconfig changes to the required Selene hybrid profile."""
+"""Reject silent olddefconfig changes to the required Selene modular GKI profile."""
 
 import argparse
 import json
@@ -9,11 +9,27 @@ import re
 
 REQUIRED = {
     "CONFIG_MODULES": "y", "CONFIG_MODVERSIONS": "y",
-    "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN": "y", "CONFIG_MTK_SYSIRQ": "y",
-    "CONFIG_DEVICE_MODULES_MMC_MTK_PRO": "y", "CONFIG_DEVICE_MODULES_MMC_MTK_BOOTDEVICE": "y",
-    "CONFIG_SND_SOC_MT6358_ACCDET": "y", "CONFIG_TEE": "y",
-    "CONFIG_MICROTRUST_TEE_SUPPORT": "y", "CONFIG_MICROTRUST_TZ_DRIVER": "y",
-    "CONFIG_MICROTRUST_KEYMASTER_DRIVER": "y", "CONFIG_MICROTRUST_TEE_VERSION": '"400"',
+    "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN": "n",
+    "CONFIG_MATCH_XIAOMI": "m", "CONFIG_MATCH_XIAOMI_SELENE": "y",
+    "CONFIG_TARGET_PRODUCT_SELENE": "y", "CONFIG_HQ_SYSFS_SUPPORT": "m",
+    "CONFIG_MTK_SYSIRQ": "m",
+    "CONFIG_DEVICE_MODULES_MMC_MTK_PRO": "m",
+    "CONFIG_DEVICE_MODULES_MMC_MTK_BOOTDEVICE": "y",
+    "CONFIG_DEVICE_MODULES_MMC_CQHCI": "m",
+    "CONFIG_DEVICE_MODULES_MMC_DEBUG": "m",
+    "CONFIG_COMMON_CLK_MT6768": "m",
+    "CONFIG_DEVICE_MODULES_COMMON_CLK_MEDIATEK": "m",
+    "CONFIG_DEVICE_MODULES_MTK_SCPSYS": "m",
+    "CONFIG_DEVICE_MODULES_SND_SOC_MT6358": "m",
+    "CONFIG_SND_SOC_MT6358_ACCDET": "m", "CONFIG_SND_SOC_AW87559": "m",
+    "CONFIG_TEE": "m", "CONFIG_MICROTRUST_TEE_SUPPORT": "m",
+    "CONFIG_MICROTRUST_TZ_DRIVER": "m",
+    "CONFIG_MICROTRUST_KEYMASTER_DRIVER": "m",
+    "CONFIG_MICROTRUST_TEE_VERSION": '"400"',
+    "CONFIG_MTK_BLOCK_IO_TRACER": "m", "CONFIG_MTK_IRQ_DBG": "m",
+    "CONFIG_MTK_AEE_FEATURE": "m", "CONFIG_MTK_AEE_IPANIC": "m",
+    "CONFIG_MTK_LOW_BATTERY_POWER_THROTTLING": "m",
+    "CONFIG_PMIC_LBAT_SERVICE": "m", "CONFIG_MTPROF": "m",
     "CONFIG_PSTORE_RAM": "y", "CONFIG_PSTORE_CONSOLE": "y",
     "CONFIG_LOG_BUF_SHIFT": "21", "CONFIG_CMDLINE_EXTEND": "y",
     "CONFIG_FB": "y", "CONFIG_FRAMEBUFFER_CONSOLE": "y",
@@ -47,8 +63,8 @@ def validate(actual, connectivity):
         errors.append("Unimplemented SRAM log publisher was enabled")
     if errors:
         raise ValueError("Effective configuration rejected:\n" + "\n".join(errors))
-    return {"profile": "hybrid", "validated_effective_config": {key: actual.get(key, "n") for key in required},
-            "functional_connectivity": "separately built modules; adapters are built in"}
+    return {"profile": "modular", "validated_effective_config": {key: actual.get(key, "n") for key in required},
+            "functional_connectivity": "separately built modules; adapters are modules"}
 
 
 def main():

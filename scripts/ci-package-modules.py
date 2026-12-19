@@ -13,17 +13,27 @@ import subprocess
 
 # Kept in one place and exported for the boot/vendor package planner.
 REQUIRED_SELENE = [
-    "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko", "simtray.ko", "mediatek-drm.ko",
-    "bq2589x_charger.ko", "smb1351_charger.ko", "mtk_charger_framework.ko",
-    "mt6358_battery.ko", "mtk_battery_manager.ko", "mtk_chg_type_det.ko",
-    "extcon-mtk-usb.ko", "rt_pd_manager.ko", "ocp2131_bias.ko",
-    "panel-k19a-36-02-0a-dsc-vdo.ko", "panel-k19a-43-02-0b-dsc-vdo.ko",
-    "panel-k19a-36-03-0c-dsc-vdo.ko", "lm3697.ko", "ktd3136.ko",
-    "leds-mtk.ko", "leds-mtk-disp.ko", "spi_slave.ko", "flashlights-led191.ko",
-    "focaltech_ft8720.ko", "snd-soc-aw87559.ko", "snd-soc-fsm.ko",
-    "mt6768-mt6358.ko", "snd-soc-mt6768-afe.ko", "snd-soc-mt6358.ko",
+    "irq-mtk-sysirq.ko", "clk-common.ko", "clk-disable-unused.ko", "clk-mt6768.ko",
+    "clk-mt6768-pg.ko", "clkchk-mt6768.ko", "pd-chk-mt6768.ko",
+    "clk-fmeter-mt6768.ko", "clkdbg-mt6768.ko",
+    "mtk-scpsys.ko", "mtk-pm-domain-disable-unused.ko", "mtk-scpsys-mt6768.ko",
+    "mtk-scpsys-bringup.ko", "mtk-mmc.ko", "mtk-mmc-dbg.ko", "cqhci.ko",
+    "isee.ko", "blocktag.ko", "bootprof.ko", "connadp.ko", "btif_drv.ko",
+    "conn_md_drv.ko", "aee_rs.ko", "mrdump.ko", "mtk_low_battery_throttling.ko",
+    "pmic_lbat_service.ko", "pmic_lvsys_notify.ko", "irq-dbg.ko",
+    "snd-soc-mt6358.ko", "mt6358-accdet.ko", "snd-soc-aw87559.ko",
+    "emi-dummy.ko", "emicen.ko", "emimpu.ko", "emiisu.ko", "emictrl.ko",
+    "simtray.ko", "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko",
+    "mediatek-drm.ko", "bq2589x_charger.ko", "smb1351_charger.ko",
+    "mtk_charger_framework.ko", "mt6358_battery.ko", "mtk_battery_manager.ko",
+    "mtk_chg_type_det.ko", "extcon-mtk-usb.ko", "rt_pd_manager.ko",
+    "ocp2131_bias.ko", "panel-k19a-36-02-0a-dsc-vdo.ko",
+    "panel-k19a-43-02-0b-dsc-vdo.ko", "panel-k19a-36-03-0c-dsc-vdo.ko",
+    "lm3697.ko", "ktd3136.ko", "leds-mtk.ko", "leds-mtk-disp.ko",
+    "spi_slave.ko", "flashlights-led191.ko", "focaltech_ft8720.ko",
+    "snd-soc-fsm.ko", "mt6768-mt6358.ko", "snd-soc-mt6768-afe.ko",
     "fusb302.ko", "tcpc_fusb303.ko", "tcpc_rt1711h.ko", "goodix_fp.ko",
-    "fpc1022_tee.ko", "pn553-19a.ko", "isee.ko", "cmdq-bdg-mailbox.ko",
+    "fpc1022_tee.ko", "pn553-19a.ko", "cmdq-bdg-mailbox.ko",
 ]
 
 
@@ -121,7 +131,7 @@ def package(root, dist):
         records.append({"file": filename, "name": normalized(filename), "staging_path": str(rel),
                         "dist_path": str(destination.relative_to(dist)), "vermagic": vermagic,
                         "depends": sorted(declared), "sha256": digest(destination)})
-    missing = [name for name in REQUIRED_SELENE if name not in modules and normalized(name) not in builtin]
+    missing = [name for name in REQUIRED_SELENE if name not in modules]
     connectivity = (dist / "meta/connectivity-modules.load").read_text().splitlines()
     missing += [name for name in connectivity if name not in modules]
     if missing:
@@ -140,7 +150,7 @@ def package(root, dist):
     (meta / "required-modules.txt").write_text("".join(name + "\n" for name in REQUIRED_SELENE))
     (meta / "module-inventory.json").write_text(json.dumps(records, indent=2) + "\n")
     (meta / "module-layout.json").write_text(json.dumps({
-        "profile": "hybrid", "delivery": "/vendor/lib/modules plus first-stage dependency closure",
+        "profile": "modular", "delivery": "vendor_dlkm/lib/modules .ko set staged into the boot ramdisk",
         "inventory_directories": ["gki_modules", "vendor_dlkm/lib/modules"],
         "metadata_scope": "Complete union of both inventories; merge files before using the flat metadata",
         "autoload": "Consumer selects seeds and dependency closure; modules.order is not an autoload policy",

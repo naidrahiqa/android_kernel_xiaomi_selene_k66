@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: Build Selene hybrid kernel, modules & DTBO
+    name: Build Selene modular GKI kernel, modules & DTBO
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -34,31 +34,6 @@ jobs:
             echo "KBUILD_BUILD_HOST=github-actions"
             echo "KBUILD_BUILD_VERSION=1"
           } >> "$GITHUB_ENV"
-
-      - name: Enable the device-modules built-in hook in the base tree
-        run: |
-          set -e
-          # CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y only selects a build path; the
-          # device-module tree is linked into vmlinux only if the GKI base pulls
-          # in Makefile.ext from drivers/Makefile. The android15-6.6 base does
-          # not ship that include, which makes ALLOW_BUILTIN a silent no-op.
-          # The hybrid profile needs selected providers in vmlinux; =m drivers
-          # and functional connectivity are delivered as modules from this run.
-          #
-          # Idempotent: only append when the include is absent.
-          # Use an absolute path, NOT $(srctree)/$(KCONFIG_EXT_PREFIX): kbuild
-          # resolves an absolute KCONFIG_EXT_PREFIX fine for Kconfig, but
-          # "$(srctree)/<absolute>" concatenates into a bogus doubled path
-          # (reproduced locally: "<base>//home/.../Makefile.ext") and the build
-          # dies with "No rule to make target ...Makefile.ext".
-          DM=kernel-6.6/drivers/Makefile
-          if ! grep -q 'kernel_device_modules-6.6/Makefile.ext' "$DM"; then
-            printf '\ninclude %s/Makefile.ext\n' "${GITHUB_WORKSPACE}/kernel_device_modules-6.6" >> "$DM"
-            echo "appended Makefile.ext include to $DM"
-          else
-            echo "Makefile.ext include already present"
-          fi
-          tail -4 "$DM"
 
       - name: Install build dependencies
         run: |
@@ -118,13 +93,9 @@ jobs:
       - name: Build base kernel-6.6 (Image + modules + symvers)
         run: |
           set -o pipefail
-          # DEVICE_MODULES_PATH and DEVCIE_MODULES_INCLUDE are required here too.
-          # In built-in mode Makefile.ext is evaluated inside this make, and it
-          # emits -I$(DEVICE_MODULES_PATH)/include and
-          # -I$(srctree)/$(src)/include for every device-module subdir. Without
-          # these variables those become "-I/include" / "-I/drivers/..." and the
-          # build dies on headers such as <soc/mediatek/emi.h>.
-          # (DEVCIE_MODULES_INCLUDE is a typo upstream, kept intentionally.)
+          # Build the GKI base only. Device modules are built separately via
+          # M=../kernel_device_modules-6.6 below; Makefile.ext is never linked
+          # into the base kernel in this modular profile.
           make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
@@ -269,43 +240,18 @@ jobs:
             INSTALL_MOD_STRIP=1 \
             modules_install 2>&1 | tee logs/base_modules_install.log
 
-          # ALLOW_BUILTIN enables selected =y providers, not an all-built-in
-          # image. Check those providers as well as the =m delivery below.
+          # Pure modular profile: the base Image must contain no device-module
+          # tree objects. ALLOW_BUILTIN must remain disabled and the device tree
+          # is built exclusively through the out-of-tree M= step below.
           if grep -q '^CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y' out/.config; then
-            echo "=== hybrid build: checking required built-in providers ==="
-            if [ ! -f out/System.map ]; then
-              echo "FAIL: ALLOW_BUILTIN=y but out/System.map missing"; exit 1
-            fi
-            # Drivers from the device-module tree that must now be linked into
-            # vmlinux:
-            #   irq-mtk-sysirq.o    drivers/irqchip/irq-mtk-sysirq.c
-            #   accdet_soc_init    sound/soc/codecs/mt6358-accdet.c
-            # If the Makefile.ext hook did not run, these are absent and the
-            # build would otherwise look green while shipping a kernel with no
-            # interrupt controller / no headset path.
-            missing=0
-            # irq-mtk-sysirq only defines mtk_sysirq_module_init when MODULE is
-            # set; built-in it registers through IRQCHIP_DECLARE and the symbol
-            # never exists. Check the object in the built-in archive instead.
-            if grep -qa 'irq-mtk-sysirq.o' \
-                 out/drivers/../../kernel_device_modules-6.6/drivers/irqchip/built-in.a; then
-              echo "  ok: irq-mtk-sysirq.o in device-modules irqchip built-in.a"
-            else
-              echo "  FAIL: irq-mtk-sysirq.o missing from device-modules irqchip built-in.a"
-              missing=1
-            fi
-            if grep -q ' accdet_soc_init$' out/System.map; then
-              echo "  ok: accdet_soc_init in vmlinux"
-            else
-              echo "  FAIL: accdet_soc_init not in System.map"
-              missing=1
-            fi
-            [ "$missing" -eq 0 ] || { echo "built-in gate failed"; exit 1; }
-            echo "built-in driver symbols present"
-            echo "Required built-in providers verified; =m drivers remain modules"
-          else
-            echo "modular build: ALLOW_BUILTIN not set, skipping built-in gate"
+            echo "FAIL: CONFIG_DEVICE_MODULES_ALLOW_BUILTIN must not be enabled"; exit 1
           fi
+          if grep -q 'kernel_device_modules' out/modules.builtin; then
+            echo "FAIL: base kernel linked device modules (modular profile violated)"
+            grep 'kernel_device_modules' out/modules.builtin | head
+            exit 1
+          fi
+          echo "GKI base kernel verified free of device-module built-ins"
 
           make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -334,11 +280,7 @@ jobs:
           for m in tcpc_rt1711h.ko snd-soc-fsm.ko mt6768-mt6358.ko clk-mt6768.ko mtk-scpsys-mt6768.ko; do
             f="dist/vendor_dlkm/lib/modules/${m}"
             if [ ! -f "$f" ]; then
-              if grep -qE "(^|/)${m//./\\.}$" "dist/meta/modules.builtin"; then
-                echo "OF modalias check: ${m} is explicitly listed in modules.builtin"
-                continue
-              fi
-              echo "Module missing without built-in evidence: ${m}"; exit 1
+              echo "Required modular device driver missing: ${m}"; exit 1
             fi
             modinfo -F alias "$f" | grep -q '^of:' \
               || { echo "MISSING OF modalias in ${m}"; exit 1; }
@@ -353,11 +295,11 @@ jobs:
             echo "selene_commit=${GITHUB_SHA}"
             echo "ci_run_id=${GITHUB_RUN_ID}"
             echo "ci_run_attempt=${GITHUB_RUN_ATTEMPT}"
-            echo "build_profile=hybrid"
+            echo "build_profile=modular"
             if [ -f dist/vendor_dlkm/lib/modules/smb1351_charger.ko ]; then
               echo "module_sig_check=$(tail -c 40 dist/vendor_dlkm/lib/modules/smb1351_charger.ko | tr -dc '[:print:]')"
             else
-              echo "module_sig_check=smb1351_charger built in (modules.builtin verified)"
+              echo "module_sig_check=smb1351_charger module missing"; exit 1
             fi
           } > dist/meta/BUILD_INFO.txt
           # SHA256SUMS is explicitly excluded from find's input set.

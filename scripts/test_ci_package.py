@@ -70,14 +70,14 @@ class ModuleGraphTest(unittest.TestCase):
                     return "6.6-test SMP mod_unload modversions aarch64"
                 return "gki" if path.name == "device.ko" else ""
             with patch.object(PACKAGE, "modinfo", side_effect=info), \
-                    patch.object(PACKAGE, "REQUIRED_SELENE", ["required-builtin.ko"]):
+                    patch.object(PACKAGE, "REQUIRED_SELENE", ["gki.ko"]):
                 PACKAGE.package(root, dist)
             dep = (dist / "meta/modules.dep").read_text()
             self.assertEqual(len(dep.splitlines()), 2)
             for directory in ("gki_modules", "vendor_dlkm/lib/modules"):
                 self.assertEqual((dist / directory / "modules.dep").read_text(), dep)
             self.assertFalse((dist / "gki_modules/modules.load").exists())
-            self.assertEqual((dist / "meta/required-modules.txt").read_text(), "required-builtin.ko\n")
+            self.assertEqual((dist / "meta/required-modules.txt").read_text(), "gki.ko\n")
             inventory = json.loads((dist / "meta/module-inventory.json").read_text())
             self.assertEqual({entry["file"] for entry in inventory}, {"gki.ko", "device.ko"})
 
@@ -123,10 +123,12 @@ class BuildGateTest(unittest.TestCase):
         fragment = Path(__file__).parents[1] / "kernel/configs/vendor/selene-connectivity.config"
         connectivity = CONFIG.read_config(fragment.read_text())
         actual = {**CONFIG.REQUIRED, **connectivity}
-        self.assertEqual(CONFIG.validate(actual, connectivity)["profile"], "hybrid")
+        self.assertEqual(CONFIG.validate(actual, connectivity)["profile"], "modular")
         for key, value in (("CONFIG_BACKLIGHT_LM3697", "y"),
+                           ("CONFIG_DEVICE_MODULES_ALLOW_BUILTIN", "y"),
                            ("CONFIG_MTK_COMBO_CHIP_CONSYS_6877", "y"),
-                           ("CONFIG_MICROTRUST_TEE_SUPPORT", "m")):
+                           ("CONFIG_MICROTRUST_TEE_SUPPORT", "y"),
+                           ("CONFIG_MTK_SYSIRQ", "y")):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 CONFIG.validate({**actual, key: value}, connectivity)
 
