@@ -143,6 +143,9 @@ class BuildGateTest(unittest.TestCase):
                            ("CONFIG_DEVICE_MODULES_ALLOW_BUILTIN", "y"),
                            ("CONFIG_MTK_COMBO_CHIP_CONSYS_6877", "y"),
                            ("CONFIG_MICROTRUST_TEE_SUPPORT", "y"),
+                           ("CONFIG_MTK_CHARGER_TYPE_DETECT", "n"),
+                           ("CONFIG_SND_SOC_FS16XX", "n"),
+                           ("CONFIG_DEVICE_MODULES_MEDIATEK_MT6577_AUXADC", "n"),
                            ("CONFIG_MTK_SYSIRQ", "y")):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 CONFIG.validate({**actual, key: value}, connectivity)

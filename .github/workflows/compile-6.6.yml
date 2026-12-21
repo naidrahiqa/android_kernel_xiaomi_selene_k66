@@ -170,6 +170,12 @@ jobs:
           done
           echo "All 17 LK & Selene base symbols present"
 
+          base=out/dts_verify/mt6768.dtb
+          gauge=$(fdtget "$base" /__symbols__ mtk_gauge)
+          adc=$(fdtget "$base" /__symbols__ auxadc)
+          phandle=$(fdtget -t u "$base" "$adc" phandle)
+          [[ "$(fdtget "$base" "$gauge" io-channel-names)" == *" bat_id" ]]
+          [[ "$(fdtget -t u "$base" "$gauge" io-channels)" == *" $phandle 2" ]]
           python3 kernel_device_modules-6.6/scripts/ci-verify-stock-symbols.py \
             out/dts_verify/mt6768.dtb | tee logs/stock_symbol_contract.log
 
@@ -277,7 +283,7 @@ jobs:
           python3 kernel_device_modules-6.6/scripts/ci-package-modules.py debug "$GITHUB_WORKSPACE"
 
           # Verify GKI OF modalias exports on modules that match DT compatibles
-          for m in tcpc_rt1711h.ko snd-soc-fsm.ko mt6768-mt6358.ko clk-mt6768.ko mtk-scpsys-mt6768.ko; do
+          for m in tcpc_rt1711h.ko selene_reverse.ko snd-soc-fsm.ko mt6768-mt6358.ko clk-mt6768.ko mtk-scpsys-mt6768.ko; do
             f="dist/vendor_dlkm/lib/modules/${m}"
             if [ ! -f "$f" ]; then
               echo "Required modular device driver missing: ${m}"; exit 1
@@ -285,6 +291,8 @@ jobs:
             modinfo -F alias "$f" | grep -q '^of:' \
               || { echo "MISSING OF modalias in ${m}"; exit 1; }
           done
+          modinfo -F firmware dist/vendor_dlkm/lib/modules/snd-soc-fsm.ko | grep -Fx fs1815.fsm
+          grep -E '^mt6768-mt6358\.ko: .*snd-soc-fsm\.ko( |$)' dist/meta/modules.dep
           echo "All checked Selene modules export OF modalias entries"
 
           cp out/.config dist/meta/config

@@ -26,7 +26,7 @@ REQUIRED_SELENE = [
     "simtray.ko", "hqsysfs.ko", "hqsys_misc.ko", "hqsys_pcba.ko",
     "mediatek-drm.ko", "bq2589x_charger.ko", "smb1351_charger.ko",
     "mtk_charger_framework.ko", "mt6358_battery.ko", "mtk_battery_manager.ko",
-    "mtk_chg_type_det.ko", "extcon-mtk-usb.ko", "rt_pd_manager.ko",
+    "mtk_chg_type_det.ko", "selene_reverse.ko", "mt6577_auxadc.ko", "extcon-mtk-usb.ko", "rt_pd_manager.ko",
     "ocp2131_bias.ko", "panel-k19a-36-02-0a-dsc-vdo.ko",
     "panel-k19a-43-02-0b-dsc-vdo.ko", "panel-k19a-36-03-0c-dsc-vdo.ko",
     "lm3697.ko", "ktd3136.ko", "leds-mtk.ko", "leds-mtk-disp.ko",

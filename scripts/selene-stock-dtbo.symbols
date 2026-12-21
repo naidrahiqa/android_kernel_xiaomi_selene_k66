@@ -1,5 +1,5 @@
-# Extracted from /__fixups__ in BOTH stock ColorOS16 Selene DTBO entries.
-# Container SHA256 bc5b16dbfb6fdae7b5615d64643503053ae33897f4a9190bb1554a4c6af63faf
+# Verified against /__fixups__ in both MIUI Global V14.0.7.0.TKUMIXM Selene entries.
+# Container SHA256 12ebe310c1cf26d930bb2812e0a5ecd8bd47cedaf094dfba0077b365d3975723
 # Entry 0 SHA256 cd7d2a2047212b4e3e37d193b94377f6f533f8bfe66732c8dd2af8d6cd3d3e44
 # Entry 1 SHA256 c88a585f00a1792c0be9e28048c98a08e480792b547c26407a1543e2c53112dd
 # Symbol names only; no firmware/overlay payload is redistributed.
