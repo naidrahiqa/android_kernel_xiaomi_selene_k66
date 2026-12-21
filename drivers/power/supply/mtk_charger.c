@@ -206,7 +206,14 @@ static void mtk_charger_parse_dt(struct mtk_charger *info,
 		}
 	}
 
-	if (strcmp(info->algorithm_name, "Basic") == 0) {
+	/* MIUI names the Selene policy DualSwitchCharging even on boards
+	 * with one primary charger. Keep the 6.6 current and JEITA limits.
+	 */
+	if (IS_ENABLED(CONFIG_MATCH_XIAOMI_SELENE) &&
+	    !strcmp(info->algorithm_name, "DualSwitchCharging")) {
+		chr_err("Selene recharge policy on Basic charger\n");
+		mtk_basic_charger_init(info);
+	} else if (strcmp(info->algorithm_name, "Basic") == 0) {
 		chr_err("found Basic\n");
 		mtk_basic_charger_init(info);
 	} else if (strcmp(info->algorithm_name, "Pulse") == 0) {
@@ -2879,6 +2886,7 @@ static int mtk_charger_plug_out(struct mtk_charger *info)
 
 	chr_err("%s\n", __func__);
 	info->chr_type = POWER_SUPPLY_TYPE_UNKNOWN;
+	info->is_chg_done = false;
 	info->charger_thread_polling = false;
 	info->dpdmov_stat = false;
 	info->lst_dpdmov_stat = false;

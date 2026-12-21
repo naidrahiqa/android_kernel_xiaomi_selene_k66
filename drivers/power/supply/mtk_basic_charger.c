@@ -439,6 +439,25 @@ done:
 	return is_basic;
 }
 
+/* Gate the full -> recharge notification, never override hardware limits. */
+static bool selene_hold_full(struct mtk_charger *info)
+{
+	struct power_supply *bat;
+	union power_supply_propval val;
+	bool hold = true;
+
+	bat = power_supply_get_by_name("battery");
+	if (!bat)
+		return true;
+	if (info->can_charging &&
+	    !power_supply_get_property(bat, POWER_SUPPLY_PROP_HEALTH, &val) &&
+	    val.intval == POWER_SUPPLY_HEALTH_GOOD &&
+	    !power_supply_get_property(bat, POWER_SUPPLY_PROP_CAPACITY, &val))
+		hold = val.intval < 0 || val.intval >= 99;
+	power_supply_put(bat);
+	return hold;
+}
+
 static int do_algorithm(struct mtk_charger *info)
 {
 	struct chg_alg_device *alg;
@@ -455,7 +474,12 @@ static int do_algorithm(struct mtk_charger *info)
 	int cs_ir_cmp = 0;
 
 	pdata = &info->chg_data[CHG1_SETTING];
-	charger_dev_is_charging_done(info->chg1_dev, &chg_done);
+	ret = charger_dev_is_charging_done(info->chg1_dev, &chg_done);
+	if (IS_ENABLED(CONFIG_MATCH_XIAOMI_SELENE) &&
+	    info->config == SINGLE_CHARGER && info->is_chg_done && !chg_done &&
+	    !strcmp(info->algorithm_name, "DualSwitchCharging") &&
+	    (ret < 0 || selene_hold_full(info)))
+		chg_done = true;
 	is_basic = select_charging_current_limit(info, &info->setting);
 
 	if (info->cschg1_dev && info->cs_with_gauge
