@@ -4170,10 +4170,9 @@ static int mt6358_gauge_probe(struct platform_device *pdev)
 	gauge->hw_status.r_fg_value = 50;
 	gauge->attr = mt6358_sysfs_field_tbl;
 
-	if (battery_psy_init(pdev)) {
-		dev_err(&pdev->dev,  "battery_psy_init fail\n");
-		return -ENOMEM;
-	}
+	ret = battery_psy_init(pdev);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "battery setup failed\n");
 
 	gauge->name = "fgauge";
 	gauge->psy_desc.name = "mtk-gauge";

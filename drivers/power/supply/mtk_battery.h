@@ -1267,6 +1267,8 @@ struct mtk_battery {
 	/*custom related*/
 	int battery_id;
 	struct iio_channel *chan_bat_id;
+	int battery_id_uv;
+	bool battery_id_known;
 	struct fuel_gauge_custom_data fg_cust_data;
 	struct fuel_gauge_table_custom_data fg_table_cust_data;
 	struct fgd_cmd_param_t_custom fg_data;

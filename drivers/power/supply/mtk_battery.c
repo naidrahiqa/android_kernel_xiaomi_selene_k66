@@ -179,6 +179,9 @@ int fgauge_get_profile_id(struct mtk_battery *gm)
 	int ret, val = 0, id_volt = 0;
 	int hq_cfg;
 
+	if (READ_ONCE(gm->battery_id_uv) > 0)
+		return gm->battery_id;
+
 	if (IS_ERR_OR_NULL(gm->chan_bat_id)) {
 		bm_err(gm, "[%s] chan_bat_id not ready, using battery_id=%d\n",
 		       __func__, gm->battery_id);
@@ -192,9 +195,11 @@ int fgauge_get_profile_id(struct mtk_battery *gm)
 		return gm->battery_id;
 	}
 
+	/* Keep one sample for all profile tables and the battery ABI. */
 	id_volt = val * 1000;
 	hq_cfg = selene_hq_config();
 
+	gm->battery_id_known = true;
 	/* K19A HQ-123457 charger profile selection */
 	if (id_volt >= SWD_MIN_VOLTAGE && id_volt <= SWD_MAX_VOLTAGE) {
 		gm->battery_id = (hq_cfg == 1 || hq_cfg == 2) ? 2 : 0;
@@ -206,8 +211,10 @@ int fgauge_get_profile_id(struct mtk_battery *gm)
 		gm->battery_id = 4;
 	} else {
 		gm->battery_id = 0;
+		gm->battery_id_known = false;
 	}
 
+	WRITE_ONCE(gm->battery_id_uv, id_volt);
 	bm_err(gm, "[%s] id_volt=%d uV, hq_cfg=%d, battery_id=%d\n",
 	       __func__, id_volt, hq_cfg, gm->battery_id);
 #endif
@@ -3230,6 +3237,11 @@ int battery_psy_init(struct platform_device *pdev)
 	bm_err(gm, "[%s] into\n", __func__);
 
 	gauge = dev_get_drvdata(&pdev->dev);
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+	gm->chan_bat_id = devm_iio_channel_get(&pdev->dev, "bat_id");
+	if (IS_ERR(gm->chan_bat_id) && PTR_ERR(gm->chan_bat_id) == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
+#endif
 	gauge->gm = gm;
 	gm->gauge = gauge;
 	mutex_init(&gm->ops_lock);
@@ -3368,10 +3380,6 @@ int battery_init(struct platform_device *pdev)
 	fg_check_lk_swocv(&pdev->dev, gm);
 	fg_prop_control_init(gm);
 	fg_check_bat_type(pdev, gm);
-	gm->chan_bat_id = devm_iio_channel_get(&pdev->dev, "bat_id");
-	if (IS_ERR(gm->chan_bat_id))
-		bm_err(gm, "[%s] bat_id auxadc get fail(%ld)\n",
-		       __func__, PTR_ERR(gm->chan_bat_id));
 	fg_custom_init_from_header(gm);
 	fg_custom_init_from_dts(pdev, gm);
 	mtk_irq_thread_init(gm);

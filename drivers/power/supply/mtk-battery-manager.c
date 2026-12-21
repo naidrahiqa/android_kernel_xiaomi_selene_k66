@@ -1475,6 +1475,42 @@ static void mtk_battery_external_power_changed(struct power_supply *psy)
 	bm->chr_type = cur_chr_type;
 }
 
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+static ssize_t battery_vendor_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	static const char * const vendors[] = {
+		"SWD_68K", "COSMX_100K", "NVT_68K", "SWD_330K", "secret",
+	};
+	struct mtk_battery_manager *bm = power_supply_get_drvdata(dev_get_drvdata(dev));
+	unsigned int id = bm->gm1->battery_id;
+
+	if (!bm->gm1->battery_id_known || id >= ARRAY_SIZE(vendors))
+		return sysfs_emit(buf, "Unknown\n");
+	return sysfs_emit(buf, "%s\n", vendors[id]);
+}
+static DEVICE_ATTR_RO(battery_vendor);
+
+static ssize_t battery_id_voltage_show(struct device *dev,
+				       struct device_attribute *attr, char *buf)
+{
+	struct mtk_battery_manager *bm = power_supply_get_drvdata(dev_get_drvdata(dev));
+	int uv = bm->gm1->battery_id_uv;
+
+	if (uv <= 0)
+		return -ENODATA;
+	return sysfs_emit(buf, "%d\n", uv);
+}
+static DEVICE_ATTR_RO(battery_id_voltage);
+
+static struct attribute *selene_battery_attrs[] = {
+	&dev_attr_battery_vendor.attr,
+	&dev_attr_battery_id_voltage.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(selene_battery);
+#endif
+
 void bm_battery_service_init(struct mtk_battery_manager *bm)
 {
 	struct battery_data *bs_data;
@@ -1489,6 +1525,9 @@ void bm_battery_service_init(struct mtk_battery_manager *bm)
 	bs_data->psd.external_power_changed =
 		mtk_battery_external_power_changed;
 	bs_data->psy_cfg.drv_data = bm;
+#ifdef CONFIG_MATCH_XIAOMI_SELENE
+	bs_data->psy_cfg.attr_grp = selene_battery_groups;
+#endif
 
 	bs_data->bat_status = POWER_SUPPLY_STATUS_DISCHARGING,
 	bs_data->bat_health = POWER_SUPPLY_HEALTH_GOOD,
