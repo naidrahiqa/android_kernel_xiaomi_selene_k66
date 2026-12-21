@@ -48,6 +48,9 @@ obj-$(CONFIG_BATTERY_MM8013) += mm8013.o
 
 obj-$(CONFIG_CHARGER_TYPE_MT6357) += mt6357-charger-type.o
 obj-$(CONFIG_MTK_CHARGER_TYPE_DETECT)	+= mtk_chg_type_det.o
+ifeq ($(CONFIG_MATCH_XIAOMI_SELENE),y)
+obj-$(CONFIG_MTK_CHARGER_TYPE_DETECT) += selene_reverse.o
+endif
 obj-$(CONFIG_MTK_HVBP_SUPPORT) += mtk_hvbpc.o
 mtk_hvbpc-objs := mtk_hvbp.o mtk_hvbp_hal.o
 obj-$(CONFIG_MTK_PUMP_EXPRESS_PLUS_20_SUPPORT) += mtk_pep20.o
