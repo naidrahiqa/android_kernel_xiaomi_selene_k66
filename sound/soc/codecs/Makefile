@@ -45,5 +45,9 @@ obj-$(CONFIG_SND_SOC_RT5509) 	+= snd-soc-rt5509.o
 obj-$(CONFIG_SND_SOC_AK7709)	+= ak7709/
 obj-$(CONFIG_SND_SOC_HFDA80X)	+= hfda80x/
 obj-$(CONFIG_DEVICE_MODULES_SND_SOC_MT6366)	+= snd-soc-mt6366.o
+ifeq ($(CONFIG_MATCH_XIAOMI_SELENE),y)
+obj-$(CONFIG_SND_SOC_FS16XX)    += fs1815n/
+else
 obj-$(CONFIG_SND_SOC_FS16XX)    += fs18xx/
+endif
 obj-$(CONFIG_SND_SOC_AW87559)   += aw87559/

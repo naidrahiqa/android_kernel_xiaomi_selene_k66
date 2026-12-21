@@ -120,10 +120,25 @@ static int mt6768_rcv_amp_mode_set(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_MATCH_XIAOMI_SELENE) && IS_REACHABLE(CONFIG_SND_SOC_FS16XX)
+extern int selene_fs1815_amp(unsigned int channel, bool enable, bool receiver);
+#endif
+
 static void mt6768_mt6358_ext_amp(int channel, int mode)
 {
 #if IS_ENABLED(CONFIG_SND_SOC_AW87559)
-	int ret = aw87xxx_audio_scene_load(mode, channel);
+	int ret;
+
+#if IS_ENABLED(CONFIG_MATCH_XIAOMI_SELENE) && IS_REACHABLE(CONFIG_SND_SOC_FS16XX)
+	ret = selene_fs1815_amp(channel, mode != AW87XXX_AMP_OFF,
+				mode == AW87XXX_AMP_RCV);
+	if (ret != -ENODEV) {
+		if (ret)
+			pr_err_ratelimited("FS1815 scene change failed: %d\n", ret);
+		return;
+	}
+#endif
+	ret = aw87xxx_audio_scene_load(mode, channel);
 
 	if (ret < 0)
 		pr_info("%s(), channel %d mode %d: %d\n", __func__, channel,
