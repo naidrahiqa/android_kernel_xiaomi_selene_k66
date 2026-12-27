@@ -41,6 +41,22 @@ def verify_source(path, source, apply_patches=False):
     actual = run("git", "-C", str(path), "rev-parse", "HEAD", capture_output=True).stdout.strip()
     if actual != source["commit"]:
         raise ValueError(f"{path}: expected {source['commit']}, got {actual}")
+    # Staged changes (index vs HEAD) are forbidden: the pinned source must be
+    # fetched and checked out without any staging step.
+    staged = run("git", "-C", str(path), "diff", "--cached", "--quiet", check=False)
+    if staged.returncode != 0:
+        raise ValueError(f"{path}: staged changes present (index differs from HEAD)")
+    untracked = run("git", "-C", str(path), "ls-files", "--others", "--exclude-standard",
+                     capture_output=True)
+    if untracked.stdout.strip():
+        allowed = set()
+        target = Path(source.get("target", "."))
+        for name in (source.get("module"), "Module.symvers"):
+            if name:
+                allowed.add(target.joinpath(name).as_posix())
+        bad = [line for line in untracked.stdout.splitlines() if line not in allowed]
+        if bad:
+            raise ValueError(f"{path}: untracked files present: {bad}")
     # Build the expected HEAD+patches index separately; never alter the real index.
     with tempfile.TemporaryDirectory(prefix="selene-source-index-") as temporary:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
@@ -84,6 +100,12 @@ def fetch(root, source):
         run("git", "-C", str(path), "remote", "add", "origin", source["repository"])
         run("git", "-C", str(path), "fetch", "--depth=1", "origin", source["commit"])
         run("git", "-C", str(path), "checkout", "--detach", "FETCH_HEAD")
+    origin = run("git", "-C", str(path), "remote", "get-url", "origin",
+                  capture_output=True, check=False)
+    if origin.stdout.strip() != source["repository"]:
+        raise ValueError(
+            f"{path}: origin is {origin.stdout.strip()!r}, expected {source['repository']!r}"
+        )
     verify_source(path, source, apply_patches=True)
 
 

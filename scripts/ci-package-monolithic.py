@@ -83,6 +83,8 @@ def index_modules(root):
             raise ValueError(f"Normalized module-name collision: {internal_names[name]} and {path}")
         modules[path.name] = path
         internal_names[name] = path
+    if not modules:
+        raise ValueError(f"No modules in {root}")
     return modules
 
 
@@ -113,7 +115,8 @@ def verify_monolithic_build(out, repo=None):
     config = out / ".config"
     if not config.is_file():
         raise ValueError(f"Missing built config: {config}")
-    if "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y" not in config.read_text():
+    config_lines = config.read_text().splitlines()
+    if not any(line.strip() == "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y" for line in config_lines):
         raise ValueError("CONFIG_DEVICE_MODULES_ALLOW_BUILTIN is not enabled in built config")
     builtin_path = out / "modules.builtin"
     if not builtin_path.is_file():
@@ -127,7 +130,7 @@ def verify_monolithic_build(out, repo=None):
         raise ValueError("out/modules.builtin contains no built-in device-module entries")
     missing = [
         fragment for fragment in REQUIRED_BUILTIN_FRAGMENTS
-        if not any(fragment in entry for entry in device_entries)
+        if f"kernel/{DEVICE_PREFIX}{fragment}.ko" not in device_entries
     ]
     if missing:
         raise ValueError(f"Boot-critical device drivers missing from modules.builtin: {missing}")
@@ -183,8 +186,11 @@ def package(workspace, dist=None):
             raise ValueError(f"Kernel release mismatch in {filename}: {vermagic}")
         declared = {normalized(dep) for dep in modinfo(path, "depends").split(",") if dep}
         flattened = {normalized(dep) for dep in graph[filename]}
-        if declared and not declared <= flattened:
-            raise ValueError(f"ELF dependency closure disagrees with depmod for {filename}")
+        if declared != flattened:
+            raise ValueError(
+                f"ELF dependency closure disagrees with depmod for {filename}: "
+                f"declared={sorted(declared)} depmod={sorted(flattened)}"
+            )
         destination = dist / "gki_modules" / filename
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
