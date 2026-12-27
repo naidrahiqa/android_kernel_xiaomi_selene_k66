@@ -444,7 +444,9 @@ static int is_EARA_handled;
  *Local function prototype
  *=============================================================
  */
+#if IS_ENABLED(CONFIG_MTK_PPM_V3) || IS_ENABLED(CONFIG_MTK_PLAT_POWER_6853)
 static void set_adaptive_gpu_power_limit(unsigned int limit);
+#endif
 
 /*=============================================================
  *Weak functions
@@ -833,6 +835,7 @@ static void set_adaptive_cpu_power_limit(unsigned int limit)
 #endif
 }
 #endif
+#if IS_ENABLED(CONFIG_MTK_PPM_V3) || IS_ENABLED(CONFIG_MTK_PLAT_POWER_6853)
 static void set_adaptive_gpu_power_limit(unsigned int limit)
 {
 #if IS_ENABLED(CONFIG_MTK_TINYSYS_SSPM_SUPPORT)
@@ -884,6 +887,7 @@ static void set_adaptive_gpu_power_limit(unsigned int limit)
 #endif
 #endif
 }
+#endif
 
 #if defined(THERMAL_VPU_SUPPORT)
 static void set_adaptive_vpu_power_limit(unsigned int limit)
