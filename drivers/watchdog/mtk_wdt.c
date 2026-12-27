@@ -18,6 +18,7 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
+#include <linux/kthread.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/of.h>
@@ -70,12 +71,50 @@ static void __iomem *toprgu_base;
 static bool nowayout = WATCHDOG_NOWAYOUT;
 static unsigned int timeout;
 
+/* Keep the boot-enabled watchdog fed during long init stalls. */
+#define WDT_BOOT_KICK_MS	5000
+
 struct mtk_wdt_dev {
 	struct watchdog_device wdt_dev;
 	void __iomem *wdt_base;
 	spinlock_t lock; /* protects WDT_SWSYSRST reg */
 	struct reset_controller_dev rcdev;
+	struct task_struct *boot_kicker;
 };
+
+/*
+ * The Selene monolithic profile has no AEE hangdet wdtk threads and the GSI
+ * watchdogd starts only after rw-system.sh finishes a long nvdata scan. Feed
+ * the already-running hardware watchdog every 5s while userspace has not yet
+ * opened /dev/watchdog, so the boot stall cannot trigger a watchdog reset.
+ */
+static int mtk_wdt_boot_kicker(void *data)
+{
+	struct mtk_wdt_dev *mtk_wdt = data;
+	struct watchdog_device *wdt_dev = &mtk_wdt->wdt_dev;
+
+	while (!kthread_should_stop()) {
+		msleep(WDT_BOOT_KICK_MS);
+		if (kthread_should_stop())
+			break;
+		if (watchdog_active(wdt_dev))
+			break;
+		if (watchdog_hw_running(wdt_dev))
+			iowrite32(WDT_RST_RELOAD, mtk_wdt->wdt_base + WDT_RST);
+	}
+
+	return 0;
+}
+
+static void mtk_wdt_stop_boot_kicker(void *data)
+{
+	struct mtk_wdt_dev *mtk_wdt = data;
+
+	if (mtk_wdt->boot_kicker) {
+		kthread_stop(mtk_wdt->boot_kicker);
+		mtk_wdt->boot_kicker = NULL;
+	}
+}
 
 struct mtk_wdt_data {
 	int toprgu_sw_rst_num;
@@ -411,6 +450,20 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 
 	dev_info(dev, "Watchdog enabled (timeout=%d sec, nowayout=%d)\n",
 		 mtk_wdt->wdt_dev.timeout, nowayout);
+
+	if (watchdog_hw_running(&mtk_wdt->wdt_dev)) {
+		err = devm_add_action_or_reset(dev, mtk_wdt_stop_boot_kicker,
+					      mtk_wdt);
+		if (err)
+			return err;
+		mtk_wdt->boot_kicker = kthread_run(mtk_wdt_boot_kicker,
+						   mtk_wdt, "mtk-wdt-bootk");
+		if (IS_ERR(mtk_wdt->boot_kicker)) {
+			err = PTR_ERR(mtk_wdt->boot_kicker);
+			mtk_wdt->boot_kicker = NULL;
+			dev_warn(dev, "boot keepalive thread failed: %d\n", err);
+		}
+	}
 
 	wdt_data = of_device_get_match_data(dev);
 	if (wdt_data) {
