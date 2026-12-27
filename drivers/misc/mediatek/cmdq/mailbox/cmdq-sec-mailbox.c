@@ -231,8 +231,8 @@ cmdq_sec_init_context_base(struct cmdq_sec_context *context)
 	if (!is_pkvm_enabled())
 		status = cmdq_sec_mtee_open_session(
 			&context->mtee, context->mtee_iwc_msg);
-#endif
 	else
+#endif
 		status = cmdq_sec_pkvm_open_session();
 
 	return status;
@@ -1136,19 +1136,18 @@ static s32 cmdq_sec_session_send(struct cmdq_sec_context *context,
 #endif
 	}
 #ifdef CMDQ_SECURE_MTEE_SUPPORT
-	else {
-		if (!is_pkvm_enabled())
-			err = cmdq_sec_mtee_execute_session(
-				&context->mtee, iwc_cmd, 3000,
-				mem_ex1, mem_ex2);
+	else if (!is_pkvm_enabled()) {
+		err = cmdq_sec_mtee_execute_session(
+			&context->mtee, iwc_cmd, 3000,
+			mem_ex1, mem_ex2);
+	}
 #endif
-		else {
-			scenario_aee = task ? task->scenario : 0;
-			scenario_aee = scenario_aee | (cmdq->cancel.throwAEE ? BIT(15) : 0);
-			err = cmdq_sec_pkvm_execute_session(
-				&context->pkvm, iwc_cmd, 3000, thrd_idx,
-				task ? task->waitCookie : 0, scenario_aee);
-		}
+	else {
+		scenario_aee = task ? task->scenario : 0;
+		scenario_aee = scenario_aee | (cmdq->cancel.throwAEE ? BIT(15) : 0);
+		err = cmdq_sec_pkvm_execute_session(
+			&context->pkvm, iwc_cmd, 3000, thrd_idx,
+			task ? task->waitCookie : 0, scenario_aee);
 	}
 
 	cmdq->sec_done = sched_clock();
