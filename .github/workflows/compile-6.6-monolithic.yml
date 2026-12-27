@@ -244,7 +244,7 @@ jobs:
           # SHA256SUMS is explicitly excluded from find's input set.
           # shellcheck disable=SC2094
           (cd dist && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
-          ls -lh dist/ dist/dtb/ dist/meta/ dist/gki_modules/ | head -80
+          ls -lh dist/ dist/dtb/ dist/meta/ dist/gki_modules/
           du -sh dist/ dist/gki_modules/
 
       - name: Compress matching vmlinux, System.map and unstripped base modules
