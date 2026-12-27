@@ -157,6 +157,7 @@ obj-$(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) += mtk_sync.o
 
 obj-$(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) += mtk_panel_ext.o
 obj-$(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) += mtk_disp_notify.o
+obj-$(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN) += mtk_drm_stubs.o
 
 ifneq ($(CONFIG_MTK_TINYSYS_SCP_CM4_SUPPORT), y)
 obj-$(CONFIG_DEVICE_MODULES_DRM_MEDIATEK) += mtk_aod_scp.o
