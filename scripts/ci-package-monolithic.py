@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Package the Selene monolithic kernel image and its base-tree modules."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+REQUIRED_BUILTIN_FRAGMENTS = [
+    "drivers/clk/mediatek/clk-mt6768",
+    "drivers/clk/mediatek/clk-common",
+    "drivers/pinctrl/mediatek/pinctrl-mt6768",
+    "drivers/iio/adc/mt6577_auxadc",
+    "drivers/regulator/mt6358-regulator",
+    "drivers/mfd/mt6397",
+    "drivers/soc/mediatek/mtk-pmic-wrap",
+    "drivers/soc/mediatek/mtk-scpsys-mt6768",
+    "drivers/mmc/host/mtk-mmc",
+    "drivers/mmc/host/cqhci",
+    "drivers/iommu/mtk_iommu",
+    "drivers/memory/mtk-smi",
+    "drivers/memory/mediatek/emi_legacy/emi_legacy_v1/emicen",
+    "drivers/misc/mediatek/cmdq/mailbox/cmdq-platform-mt6768",
+    "drivers/misc/mediatek/cmdq/mailbox/mtk-cmdq-drv-ext",
+    "drivers/misc/mediatek/usb/usb20/musb_hdrc",
+    "drivers/misc/mediatek/usb/usb20/musb_main/musb_main",
+    "drivers/phy/mediatek/phy-mtk-tphy",
+    "drivers/misc/mediatek/typec/tcpc/tcpc_rt1711h",
+    "drivers/misc/mediatek/extcon/extcon-mtk-usb",
+    "drivers/gpu/drm/mediatek/mediatek_v2/mediatek-drm",
+    "drivers/gpu/drm/panel/panel-k19a-43-02-0b-dsc-vdo",
+    "drivers/video/backlight/lm3697",
+    "drivers/video/backlight/ktd3136",
+    "drivers/leds/leds-mtk",
+    "drivers/leds/leds-mtk-disp",
+    "drivers/input/touchscreen/tp_common",
+    "drivers/input/touchscreen/NT36xxx_SPI_selene/nt36xxx_spi_selene",
+    "drivers/input/touchscreen/focaltech_spi/focaltech_ft8720",
+    "drivers/misc/mediatek/thermal/thermal_monitor",
+    "drivers/spi/spi-mt65xx",
+    "drivers/i2c/busses/i2c-mt65xx",
+    "drivers/tty/serial/8250/8250_mtk",
+    "drivers/watchdog/mtk_wdt",
+    "drivers/misc/mediatek/clkbuf/clkbuf",
+    "drivers/memory/mediatek/mtk_dramc",
+    "drivers/misc/mediatek/mmp/src/mmprofile",
+]
+REQUIRED_KERNEL_SYMBOLS = [
+    "mtk_drm_probe",
+    "msdc_drv_probe",
+    "mtk_iommu_probe",
+    "mtk_tphy_probe",
+    "mtk_spi_probe",
+    "lm3697_probe",
+    "ktd3137_probe",
+    "musb_probe",
+]
+DEVICE_PREFIX = "kernel_device_modules-6.6/"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def normalized(name):
+    return name.removesuffix(".ko").replace("-", "_")
+
+
+def index_modules(root):
+    modules = {}
+    internal_names = {}
+    for path in sorted(root.rglob("*.ko")):
+        if path.name in modules:
+            raise ValueError(f"Module basename collision: {modules[path.name]} and {path}")
+        name = normalized(path.name)
+        if name in internal_names:
+            raise ValueError(f"Normalized module-name collision: {internal_names[name]} and {path}")
+        modules[path.name] = path
+        internal_names[name] = path
+    return modules
+
+
+def flat_dependencies(text, modules):
+    graph = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        path, colon, deps = line.partition(":")
+        name = Path(path).name
+        if not colon or name not in modules or name in graph:
+            raise ValueError(f"Invalid, missing or duplicate dependency row: {line}")
+        dependencies = [Path(dep).name for dep in deps.split()]
+        if name in dependencies or any(dep not in modules for dep in dependencies):
+            raise ValueError(f"Dependency hole/self-dependency in {line}")
+        graph[name] = dependencies
+    missing = modules.keys() - graph.keys()
+    if missing:
+        raise ValueError(f"Modules without dependency rows: {sorted(missing)}")
+    return graph
+
+
+def modinfo(path, field):
+    return subprocess.check_output(["modinfo", "-F", field, str(path)], text=True).strip()
+
+
+def verify_monolithic_build(out, repo=None):
+    config = out / ".config"
+    if not config.is_file():
+        raise ValueError(f"Missing built config: {config}")
+    if "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y" not in config.read_text():
+        raise ValueError("CONFIG_DEVICE_MODULES_ALLOW_BUILTIN is not enabled in built config")
+    builtin_path = out / "modules.builtin"
+    if not builtin_path.is_file():
+        raise ValueError(f"Missing built modules.builtin: {builtin_path}")
+    builtin_text = builtin_path.read_text()
+    device_entries = sorted(
+        line for line in builtin_text.splitlines()
+        if DEVICE_PREFIX in line
+    )
+    if not device_entries:
+        raise ValueError("out/modules.builtin contains no built-in device-module entries")
+    missing = [
+        fragment for fragment in REQUIRED_BUILTIN_FRAGMENTS
+        if not any(fragment in entry for entry in device_entries)
+    ]
+    if missing:
+        raise ValueError(f"Boot-critical device drivers missing from modules.builtin: {missing}")
+    device_kos = sorted(
+        str(path.relative_to(out))
+        for path in out.rglob("*.ko")
+        if DEVICE_PREFIX in str(path.relative_to(out))
+    )
+    if device_kos:
+        raise ValueError(f"Monolithic build emitted device .ko files: {device_kos}")
+    if repo is not None:
+        repo_kos = sorted(str(path) for path in repo.rglob("*.ko"))
+        if repo_kos:
+            raise ValueError(f"Monolithic device tree contains .ko files: {repo_kos}")
+    system_map = out / "System.map"
+    if not system_map.is_file():
+        raise ValueError(f"Missing System.map: {system_map}")
+    symbols = {line.split()[-1] for line in system_map.read_text().splitlines()
+               if len(line.split()) >= 3}
+    missing_symbols = sorted(set(REQUIRED_KERNEL_SYMBOLS) - symbols)
+    if missing_symbols:
+        raise ValueError(f"Boot-critical symbols missing from vmlinux System.map: {missing_symbols}")
+    return device_entries
+
+
+def package(workspace, dist=None):
+    workspace = Path(workspace).resolve()
+    out = workspace / "out"
+    repo = workspace / "kernel_device_modules-6.6"
+    dist = Path(dist) if dist else workspace / "dist"
+    device_entries = verify_monolithic_build(out, repo)
+
+    version = (out / "include/config/kernel.release").read_text().strip()
+    root = workspace / "staging/lib/modules" / version
+    if not root.is_dir():
+        raise ValueError(f"Missing installed base module tree: {root}")
+    modules = index_modules(root)
+    graph = flat_dependencies((root / "modules.dep").read_text(), modules)
+
+    for filename, path in modules.items():
+        rel = path.relative_to(root)
+        if rel.parts[0] != "kernel":
+            raise ValueError(f"Unexpected non-base module in monolithic staging: {rel}")
+
+    inventory = []
+    for filename, path in modules.items():
+        rel = path.relative_to(root)
+        name = normalized(modinfo(path, "name"))
+        if name != normalized(filename):
+            raise ValueError(f"Module name mismatch for {filename}: {name}")
+        vermagic = modinfo(path, "vermagic")
+        if not vermagic or vermagic.split()[0] != version:
+            raise ValueError(f"Kernel release mismatch in {filename}: {vermagic}")
+        declared = {normalized(dep) for dep in modinfo(path, "depends").split(",") if dep}
+        flattened = {normalized(dep) for dep in graph[filename]}
+        if declared and not declared <= flattened:
+            raise ValueError(f"ELF dependency closure disagrees with depmod for {filename}")
+        destination = dist / "gki_modules" / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists():
+            raise ValueError(f"Refusing to overwrite packaged module {destination}")
+        shutil.copy2(path, destination)
+        inventory.append({
+            "file": filename,
+            "name": name,
+            "staging_path": str(rel),
+            "dist_path": str(destination.relative_to(dist)),
+            "vermagic": vermagic,
+            "depends": sorted(declared),
+            "sha256": digest(destination),
+        })
+
+    order = []
+    for file in sorted(root.rglob("modules.order*")):
+        for line in file.read_text().splitlines():
+            name = Path(line).name
+            if name not in modules:
+                raise ValueError(f"Stale modules.order entry in {file}: {name}")
+            if name not in order:
+                order.append(name)
+    order.extend(sorted(modules.keys() - set(order)))
+    complete_dep = "".join(
+        f"{name}:{(' ' + ' '.join(graph[name])) if graph[name] else ''}\n"
+        for name in order
+    )
+
+    meta = dist / "meta"
+    gki = dist / "gki_modules"
+    for directory in (meta, gki):
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "modules.dep").write_text(complete_dep)
+        (directory / "modules.order").write_text("".join(name + "\n" for name in order))
+        for filename in ("modules.alias", "modules.softdep", "modules.builtin", "modules.builtin.modinfo"):
+            source = root / filename
+            if source.is_file():
+                shutil.copy2(source, directory / filename)
+
+    (meta / "required-modules.txt").write_text(
+        "".join(entry["file"] + "\n" for entry in inventory)
+    )
+    (meta / "module-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
+    (meta / "module-layout.json").write_text(json.dumps({
+        "profile": "monolithic",
+        "delivery": "boot-critical device drivers built into Image; base-tree modules in gki_modules",
+        "inventory_directories": ["gki_modules"],
+        "metadata_scope": "Base-tree modules only; built-in device modules are listed in monolithic-builtins.txt",
+        "autoload": "modules.order is not an autoload policy; monolithic device drivers need no module load",
+    }, indent=2) + "\n")
+    (meta / "monolithic-builtins.txt").write_text("".join(line + "\n" for line in device_entries))
+    print(f"Packaged monolithic image metadata with {len(modules)} base modules and "
+          f"{len(device_entries)} built-in device module entries")
+
+
+def build_id(path):
+    notes = subprocess.check_output(["llvm-readelf", "--notes", str(path)], text=True)
+    match = re.search(r"Build ID: ([0-9a-f]+)", notes)
+    if not match:
+        raise ValueError(f"Missing ELF build ID: {path}")
+    return match[1]
+
+
+def debug_inputs(workspace, dist=None):
+    workspace = Path(workspace).resolve()
+    out = workspace / "out"
+    dist = Path(dist) if dist else workspace / "dist"
+    version = (out / "include/config/kernel.release").read_text().strip()
+    root = workspace / "staging/lib/modules" / version
+    inventory = json.loads((dist / "meta/module-inventory.json").read_text())
+    raw_modules = {}
+    for path in sorted(out.rglob("*.ko")):
+        if DEVICE_PREFIX in str(path.relative_to(out)):
+            continue
+        raw_modules.setdefault(path.name, []).append(path)
+
+    files = [out / "vmlinux", out / "System.map"]
+    for path in files:
+        if not path.is_file():
+            raise ValueError(f"Missing debug input: {path}")
+    records = []
+    for entry in inventory:
+        paths = raw_modules.get(entry["file"], [])
+        if len(paths) != 1:
+            raise ValueError(f"Expected one unstripped base module for {entry['file']}: {paths}")
+        raw = paths[0]
+        shipped = dist / entry["dist_path"]
+        identity = build_id(raw)
+        if identity != build_id(shipped):
+            raise ValueError(f"Debug/shipped ELF build ID mismatch: {entry['file']}")
+        records.append({
+            "module": entry["file"],
+            "build_id": identity,
+            "debug_path": str(raw.relative_to(workspace)),
+            "unstripped_sha256": digest(raw),
+            "shipped_sha256": entry["sha256"],
+        })
+        files.append(raw)
+    manifest = {
+        "profile": "monolithic",
+        "vmlinux_sha256": digest(files[0]),
+        "System.map_sha256": digest(files[1]),
+        "modules": records,
+    }
+    (dist / "meta/debug-inputs.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    target = workspace / "debug/files.list"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"".join(str(path.relative_to(workspace)).encode() + b"\0" for path in files))
+    print(f"Recorded debug inputs for vmlinux/System.map and {len(records)} base modules")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("package", "debug", "verify"))
+    parser.add_argument("workspace", type=Path)
+    args = parser.parse_args()
+    workspace = args.workspace.resolve()
+    try:
+        if args.action == "verify":
+            entries = verify_monolithic_build(workspace / "out", workspace / "kernel_device_modules-6.6")
+            print(f"Verified {len(entries)} built-in device module entries in monolithic Image")
+        elif args.action == "package":
+            package(workspace)
+        else:
+            debug_inputs(workspace)
+    except (ValueError, subprocess.CalledProcessError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

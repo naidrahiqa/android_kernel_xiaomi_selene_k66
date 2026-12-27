@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Reject silent olddefconfig drift from the required Selene monolithic profile."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+
+# Boot-critical device-module symbols that must be linked into Image (all =y).
+BUILTIN_REQUIRED = {
+    "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN": "y",
+    "CONFIG_MATCH_XIAOMI": "y",
+    "CONFIG_MATCH_XIAOMI_SELENE": "y",
+    "CONFIG_TARGET_PRODUCT_SELENE": "y",
+
+    # pinctrl / eint
+    "CONFIG_PINCTRL_MT6768": "y",
+    "CONFIG_DEVICE_MODULES_PINCTRL_MTK_PARIS": "y",
+    "CONFIG_DEVICE_MODULES_PINCTRL_MTK_V2": "y",
+    "CONFIG_DEVICE_MODULES_EINT_MTK": "y",
+
+    # clocks, sysirq, power domains, PMIC
+    "CONFIG_DEVICE_MODULES_COMMON_CLK_MEDIATEK": "y",
+    "CONFIG_COMMON_CLK_MT6768": "y",
+    "CONFIG_COMMON_CLK_PG_LEGACY": "y",
+    "CONFIG_MTK_SYSIRQ": "y",
+    "CONFIG_DEVICE_MODULES_MTK_SCPSYS": "y",
+    "CONFIG_DEVICE_MODULES_MTK_SCPSYS_PM_DOMAINS": "y",
+    "CONFIG_DEVICE_MODULES_MTK_MMSYS": "y",
+    "CONFIG_DEVICE_MODULES_MTK_PMIC_WRAP": "y",
+    "CONFIG_MTK_DEVINFO": "y",
+    "CONFIG_DEVICE_MODULES_MFD_MT6397": "y",
+    "CONFIG_DEVICE_MODULES_REGULATOR_MT6358": "y",
+    "CONFIG_DEVICE_MODULES_RTC_DRV_MT6397": "y",
+    "CONFIG_DEVICE_MODULES_MTK_TIMER": "y",
+    "CONFIG_MTK_DRAMC": "y",
+    "CONFIG_MTK_CLKBUF_CTRL": "y",
+    "CONFIG_DEVICE_MODULES_MEDIATEK_MT6577_AUXADC": "y",
+    "CONFIG_MTK_PLAT_POWER_MT6768": "y",
+
+    # serial, i2c, spi, watchdog, minimal thermal
+    "CONFIG_DEVICE_MODULES_I2C_MT65XX": "y",
+    "CONFIG_DEVICE_MODULES_SPI_MT65XX": "y",
+    "CONFIG_DEVICE_MODULES_MTK_UART_APDMA": "y",
+    "CONFIG_DEVICE_MODULES_SERIAL_8250_MT6577": "y",
+    "CONFIG_DEVICE_MODULES_MEDIATEK_WATCHDOG": "y",
+    "CONFIG_MTK_LEGACY_THERMAL": "y",
+    "CONFIG_MTK_GPUFREQ_V2": "y",
+    "CONFIG_MTK_GPU_LEGACY": "y",
+    "CONFIG_MMPROFILE": "y",
+    "CONFIG_MTK_THERMAL_BLK_NTC": "y",
+
+    # eMMC storage
+    "CONFIG_DEVICE_MODULES_MMC_MTK_PRO": "y",
+    "CONFIG_DEVICE_MODULES_MMC_CQHCI": "y",
+    "CONFIG_DEVICE_MODULES_MMC_DEBUG": "y",
+    "CONFIG_DEVICE_MODULES_MMC_MTK_MMC_WP": "y",
+    "CONFIG_DEVICE_MODULES_MMC_MTK_BOOTDEVICE": "y",
+
+    # IOMMU, SMI, EMI, interconnect/MMQOS, CMDQ mailbox
+    "CONFIG_DEVICE_MODULES_MTK_IOMMU": "y",
+    "CONFIG_MTK_IOMMU_MISC": "y",
+    "CONFIG_MTK_IOMMU_MISC_DBG": "y",
+    "CONFIG_DEVICE_MODULES_MTK_SMI": "y",
+    "CONFIG_HAVE_MTK_MC": "y",
+    "CONFIG_MTK_EMI_LEGACY": "y",
+    "CONFIG_INTERCONNECT_MTK": "y",
+    "CONFIG_INTERCONNECT_MTK_MMQOS_COMMON": "y",
+    "CONFIG_INTERCONNECT_MTK_MMQOS_MT6768": "y",
+    "CONFIG_INTERCONNECT_MTK_EXTENSION": "y",
+    "CONFIG_MTK_SMI_BWC": "y",
+    "CONFIG_MTK_CMDQ_MBOX_EXT": "y",
+    "CONFIG_MTK_CMDQ_MBOX_EXT_MT6768": "y",
+
+    # USB MUSB/PHY, extcon, Type-C/PD
+    "CONFIG_USB_MTK_HDRC": "y",
+    "CONFIG_DEVICE_MODULES_PHY_MTK_TPHY": "y",
+    "CONFIG_MTK_MUSB_DRV_36BIT": "y",
+    "CONFIG_MTK_MUSB_DUAL_ROLE": "y",
+    "CONFIG_MTK_MUSB_QMU_SUPPORT": "y",
+    "CONFIG_MTK_MUSB_QMU_PURE_ZLP_SUPPORT": "y",
+    "CONFIG_USB_MTK_OTG": "y",
+    "CONFIG_EXTCON_MTK_USB": "y",
+    "CONFIG_TCPC_CLASS": "y",
+    "CONFIG_TCPC_RT1711H": "y",
+    "CONFIG_MTK_USB_TYPEC": "y",
+    "CONFIG_USB_POWER_DELIVERY": "y",
+
+    # DRM mediatek v2 + panel K19A 43_02_0b
+    "CONFIG_DEVICE_MODULES_DRM_MEDIATEK": "y",
+    "CONFIG_DRM_MEDIATEK_V2": "y",
+    "CONFIG_DRM_PANEL_K19A_43_02_0B_DSC_VDO": "y",
+    "CONFIG_MTK_MT6382_BDG": "y",
+
+    # backlight, LEDs, display PWM
+    "CONFIG_BACKLIGHT_LM3697": "y",
+    "CONFIG_BACKLIGHT_KTD3136": "y",
+    "CONFIG_LEDS_MTK": "y",
+    "CONFIG_LEDS_MTK_DISP": "y",
+    "CONFIG_DEVICE_MODULES_PWM_MTK_DISP": "y",
+    "CONFIG_LEDS_MTK_PWM": "y",
+    "CONFIG_LEDS_MT_BRIGHTNESS_HW_CHANGED": "y",
+
+    # touch
+    "CONFIG_TOUCHSCREEN_TP_COMMON": "y",
+    "CONFIG_TOUCHSCREEN_NT36XXX_SPI_SELENE": "y",
+    "CONFIG_TOUCHSCREEN_FOCALTECH_SPI": "y",
+}
+
+# Base-tree kernel services the built-in device drivers rely on.
+BASE_REQUIRED = {
+    "CONFIG_MODULES": "y",
+    "CONFIG_MODVERSIONS": "y",
+    "CONFIG_FB": "y",
+    "CONFIG_FB_CORE": "y",
+    "CONFIG_VT": "y",
+    "CONFIG_VT_CONSOLE": "y",
+    "CONFIG_DRM": "y",
+    "CONFIG_DRM_FBDEV_EMULATION": "y",
+    "CONFIG_FRAMEBUFFER_CONSOLE": "y",
+    "CONFIG_MMC": "y",
+    "CONFIG_MMC_BLOCK": "y",
+    "CONFIG_USB": "y",
+    "CONFIG_NOP_USB_XCEIV": "y",
+    "CONFIG_USB_GADGET": "y",
+    "CONFIG_POWER_SUPPLY": "y",
+    "CONFIG_REGULATOR": "y",
+    "CONFIG_RTC_CLASS": "y",
+    "CONFIG_PWM": "y",
+    "CONFIG_THERMAL": "y",
+    "CONFIG_INTERCONNECT": "y",
+    "CONFIG_IOMMU_SUPPORT": "y",
+    "CONFIG_CMDLINE_EXTEND": "y",
+    "CONFIG_PSTORE": "y",
+    "CONFIG_PSTORE_CONSOLE": "y",
+    "CONFIG_PSTORE_RAM": "y",
+    "CONFIG_LOG_BUF_SHIFT": "21",
+}
+
+# Subsystems deliberately deferred from the first boot-critical monolithic cut,
+# plus wrong-SoC/protocol drivers that must stay disabled.
+DEFERRED_OFF = [
+    "CONFIG_DEVICE_MODULES_MMC_MTK",
+    "CONFIG_DEVICE_MODULES_SCSI_UFS_MEDIATEK",
+    "CONFIG_TRUSTONIC_TEE_SUPPORT",
+    "CONFIG_MICROTRUST_TEE_SUPPORT",
+    "CONFIG_MICROTRUST_TZ_DRIVER",
+    "CONFIG_MICROTRUST_KEYMASTER_DRIVER",
+    "CONFIG_RPMB",
+    "CONFIG_RPMB_INTF_DEV",
+    "CONFIG_RPMB_SIM",
+    "CONFIG_GOODIX_FINGERPRINT",
+    "CONFIG_FPC_FINGERPRINT",
+    "CONFIG_MTK_COMBO",
+    "CONFIG_MTK_COMBO_WIFI",
+    "CONFIG_MTK_COMBO_BT",
+    "CONFIG_MTK_COMBO_GPS",
+    "CONFIG_MTK_COMBO_CHIP_CONSYS_6768",
+    "CONFIG_MTK_BTIF",
+    "CONFIG_MTK_CONN_MD",
+    "CONFIG_MTK_CONN_SCP",
+    "CONFIG_MTK_CCCI_DEVICES",
+    "CONFIG_MTK_WIFI_PRODUCT",
+    "CONFIG_MTK_CAMERA_ISP_SUPPORT",
+    "CONFIG_MTK_IMGSENSOR_ISP4_T",
+    "CONFIG_VIDEO_MTK_ISP_IMGSYS",
+    "CONFIG_MTK_GPU_SUPPORT",
+    "CONFIG_MTK_APUSYS_SUPPORT",
+    "CONFIG_MTK_SENSOR_SUPPORT",
+    "CONFIG_MTK_CHARGER",
+    "CONFIG_MTK_CHARGER_TYPE_DETECT",
+    "CONFIG_CHARGER_BQ2589X",
+    "CONFIG_CHARGER_SMB1351",
+    "CONFIG_DEVICE_MODULES_SND_SOC_MT6358",
+    "CONFIG_SND_SOC_MT6358_ACCDET",
+    "CONFIG_SND_SOC_MT6768",
+    "CONFIG_SND_SOC_MT6768_MT6358",
+    "CONFIG_SND_SOC_AW87559",
+    "CONFIG_HQ_SYSFS_SUPPORT",
+    "CONFIG_MTK_AEE_FEATURE",
+    "CONFIG_MTK_BLOCK_IO_TRACER",
+    "CONFIG_MTK_IRQ_DBG",
+    "CONFIG_MTPROF",
+]
+
+
+def read_config(text):
+    values = {}
+    for line in text.splitlines():
+        if line.startswith("CONFIG_") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value
+        else:
+            match = re.fullmatch(r"# (CONFIG_\w+) is not set", line)
+            if match:
+                values[match[1]] = "n"
+    return values
+
+
+def device_symbols(root):
+    """Collect config symbols declared by Kconfig files reachable from Kconfig.ext."""
+    root = Path(root).resolve()
+    seen = set()
+    symbols = set()
+    source_re = re.compile(r'^\s*source\s+"([^"]+)"', re.M)
+    config_re = re.compile(r"^\s*(?:menu)?config\s+([A-Za-z0-9_]+)\s*$", re.M)
+
+    def walk(path):
+        path = path.resolve()
+        if path in seen or not path.is_file():
+            return
+        seen.add(path)
+        text = path.read_text(errors="ignore")
+        for match in source_re.finditer(text):
+            target = match[1].replace("$(KCONFIG_EXT_PREFIX)", "")
+            if not target.startswith("/"):
+                walk(root / target)
+        for match in config_re.finditer(text):
+            symbols.add(match[1])
+
+    walk(root / "Kconfig.ext")
+    return symbols
+
+
+def validate(actual, device_syms):
+    required = {**BASE_REQUIRED, **BUILTIN_REQUIRED}
+    errors = [
+        f"{key}: expected {value}, got {actual.get(key, 'absent')}"
+        for key, value in required.items()
+        if actual.get(key, "n") != value
+    ]
+    device_modules = sorted(
+        key for key, value in actual.items()
+        if key.startswith("CONFIG_") and key[7:] in device_syms and value == "m"
+    )
+    if device_modules:
+        errors.append(
+            "Device-module symbols must be built-in or disabled in the monolithic profile; "
+            f"still =m: {device_modules}"
+        )
+    enabled_deferred = [
+        key for key in DEFERRED_OFF if actual.get(key, "n") in ("y", "m")
+    ]
+    if enabled_deferred:
+        errors.append(f"Deferred nonessential drivers enabled: {enabled_deferred}")
+    combo_chips = sorted(
+        key for key, value in actual.items()
+        if key.startswith("CONFIG_MTK_COMBO_CHIP_") and value in ("y", "m")
+    )
+    if combo_chips:
+        errors.append(f"Connectivity combo chips must stay disabled: {combo_chips}")
+    if actual.get("CONFIG_MTK_EARLY_KLOG_PUBLISH", "n") != "n":
+        errors.append("Unimplemented SRAM log publisher was enabled")
+    if errors:
+        raise ValueError("Effective configuration rejected:\n" + "\n".join(errors))
+    device_builtins = sorted(
+        key for key, value in actual.items()
+        if key.startswith("CONFIG_") and key[7:] in device_syms and value == "y"
+    )
+    device_disabled = sum(
+        1 for key, value in actual.items()
+        if key.startswith("CONFIG_") and key[7:] in device_syms and value == "n"
+    )
+    return {
+        "profile": "monolithic",
+        "delivery": "boot-critical device drivers built into Image; base-tree =m modules only in gki_modules",
+        "validated_effective_config": {key: actual.get(key, "n") for key in required},
+        "device_module_summary": {
+            "defined_symbols": len(device_syms),
+            "builtin": len(device_builtins),
+            "disabled": device_disabled,
+            "module": 0,
+        },
+        "deferred_disabled": DEFERRED_OFF,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    try:
+        result = validate(read_config(args.config.read_text()), device_symbols(args.repo))
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

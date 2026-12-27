@@ -1,0 +1,287 @@
+name: Compile Selene Kernel 6.6 Monolithic
+
+on:
+  push:
+    branches:
+      - dev/xiaomi
+      - main
+      - bringup/monolithic
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Selene monolithic GKI kernel, base DTB & GKI modules
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout kernel_device_modules-6.6
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: kernel_device_modules-6.6
+
+      - name: Fetch the pinned v26 base kernel
+        run: python3 kernel_device_modules-6.6/scripts/ci-inputs.py base "$GITHUB_WORKSPACE"
+
+      - name: Prepare monolithic base kernel tree hook and device-module symlink
+        run: python3 kernel_device_modules-6.6/scripts/ci-prepare-monolithic.py prepare "$GITHUB_WORKSPACE"
+
+      - name: Fix kernel build identity and timestamps
+        run: |
+          set -euo pipefail
+          EPOCH="$(git -C kernel_device_modules-6.6 show -s --format=%ct HEAD)"
+          {
+            echo "SOURCE_DATE_EPOCH=$EPOCH"
+            echo "KBUILD_BUILD_TIMESTAMP=$(date -u -d "@$EPOCH" '+%a %b %d %T UTC %Y')"
+            echo "KBUILD_BUILD_USER=selene-ci"
+            echo "KBUILD_BUILD_HOST=github-actions"
+            echo "KBUILD_BUILD_VERSION=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio device-tree-compiler dwarves flex \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            kmod libelf-dev libssl-dev lz4 perl python3 rsync wget zstd
+
+      - name: Cache the digest-pinned compiler archive
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: toolchain-cache/clang.tar.gz
+          key: greenforce-clang-c0786cefe7db077db22dd4999842c1a57d15da45d7c78dd6d53189078a52b67f
+
+      - name: Verify and install pinned Greenforce Clang
+        run: python3 kernel_device_modules-6.6/scripts/ci-inputs.py toolchain "$GITHUB_WORKSPACE"
+
+      - name: Test CI validators offline
+        run: python3 -B -m unittest discover -s kernel_device_modules-6.6/scripts -p 'test_ci_*.py' -v
+
+      - name: Configure kernel + Selene monolithic overlays
+        run: |
+          set -euo pipefail
+          mkdir -p out logs
+          which clang ld.lld
+          clang --version
+
+          make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
+            gki_defconfig 2>&1 | tee logs/config.log
+
+          (
+            cd kernel-6.6
+            KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ ARCH=arm64 \
+              ./scripts/kconfig/merge_config.sh -m -O "${GITHUB_WORKSPACE}/out" \
+              "${GITHUB_WORKSPACE}/out/.config" \
+              ../kernel_device_modules-6.6/arch/arm64/configs/mgk_64_k66_defconfig \
+              ../kernel_device_modules-6.6/kernel/configs/mt6768_overlay.config \
+              ../kernel_device_modules-6.6/kernel/configs/vendor/xiaomi.config \
+              ../kernel_device_modules-6.6/kernel/configs/vendor/selene.config \
+              ../kernel_device_modules-6.6/kernel/configs/vendor/selene-monolithic.config
+          ) 2>&1 | tee -a logs/config.log
+
+          make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
+            olddefconfig 2>&1 | tee -a logs/config.log
+          grep -E 'CONFIG_(CMDLINE|CMDLINE_EXTEND|KASAN|UBSAN|KVM|EFI|DEBUG_INFO_BTF|CFI_PERMISSIVE|NR_CPUS|PANIC_TIMEOUT|ARM64_PTR_AUTH_KERNEL|SHADOW_CALL_STACK|MTK_PKVM_)' out/.config | tee -a logs/config.log || true
+          python3 kernel_device_modules-6.6/scripts/ci-verify-monolithic-config.py out/.config \
+            --output out/build-profile.json | tee -a logs/config.log
+
+      - name: Build monolithic base kernel-6.6 (Image + base modules)
+        run: |
+          set -o pipefail
+          # Device drivers are linked into Image through Makefile.ext when
+          # CONFIG_DEVICE_MODULES_ALLOW_BUILTIN=y; only base-tree =m modules
+          # remain loadable and are collected by modules_install below.
+          make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
+            DEVICE_MODULES_REL_DIR=kernel_device_modules-6.6 \
+            KALLSYMS_EXTRA_PASS=1 \
+            -j"$(nproc)" Image modules 2>&1 | tee logs/monolithic_build.log
+
+      - name: Compile MT6768 DTB & Selene DTBO
+        run: |
+          set -o pipefail
+          mkdir -p out/dts_verify
+          CPP_FLAGS=(-nostdinc -include kernel-6.6/include/linux/kconfig.h
+            -I out/include -I kernel_device_modules-6.6/include -I kernel-6.6/include
+            -I kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek
+            -I kernel_device_modules-6.6/arch/arm64/boot/dts
+            -I kernel-6.6/scripts/dtc/include-prefixes -undef -D__DTS__ -x assembler-with-cpp)
+          clang -E "${CPP_FLAGS[@]}" kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek/mt6768.dts -o out/dts_verify/mt6768.pp.dts
+          out/scripts/dtc/dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_default_addr_size -Wno-pci_device_reg -o out/dts_verify/mt6768.dtb out/dts_verify/mt6768.pp.dts
+          clang -E "${CPP_FLAGS[@]}" kernel_device_modules-6.6/arch/arm64/boot/dts/mediatek/selene.dts -o out/dts_verify/selene.pp.dts
+          out/scripts/dtc/dtc -@ -I dts -O dtb -Wno-unit_address_vs_reg -Wno-simple_bus_reg -Wno-avoid_default_addr_size -Wno-pci_device_reg -o out/dts_verify/selene.dtbo out/dts_verify/selene.pp.dts
+          ls -lh out/dts_verify/*.dtb*
+
+          # Stock LK applies dtbo_a with ufdt_apply_overlay() and asserts
+          # (app/mt_boot/bootargs.c:106) when a fragment target symbol is
+          # missing from the base DTB. Fail the build instead of shipping an
+          # unbootable monolithic Image.gz-dtb.
+          echo "=== Verify LK placeholder symbols in base DTB ==="
+          out/scripts/dtc/dtc -I dtb -O dts out/dts_verify/mt6768.dtb 2>/dev/null \
+            | sed -n '/__symbols__/,$p' > out/dts_verify/mt6768.symbols
+          for s in board_id dsi_err_flag flashlights_led191 maxim_ds28e16 \
+                   mt6370_pmu mt_pmic_vsim1_ldo_reg mt_pmic_vsim2_ldo_reg \
+                   onewire_gpio reverse_high reverse_low swtp \
+                   bq2589x_chg bq2589x_otg_vbus smb1351_chg selene_battery \
+                   simtray_status rt1711_typec_port0; do
+            grep -qE "^[[:space:]]*$s = " out/dts_verify/mt6768.symbols \
+              || { echo "MISSING Selene/LK symbol in mt6768.dtb: $s"; exit 1; }
+          done
+          echo "All 17 LK & Selene base symbols present"
+
+          base=out/dts_verify/mt6768.dtb
+          gauge=$(fdtget "$base" /__symbols__ mtk_gauge)
+          adc=$(fdtget "$base" /__symbols__ auxadc)
+          phandle=$(fdtget -t u "$base" "$adc" phandle)
+          [[ "$(fdtget "$base" "$gauge" io-channel-names)" == *" bat_id" ]]
+          [[ "$(fdtget -t u "$base" "$gauge" io-channels)" == *" $phandle 2" ]]
+          python3 kernel_device_modules-6.6/scripts/ci-verify-stock-symbols.py \
+            out/dts_verify/mt6768.dtb | tee logs/stock_symbol_contract.log
+
+          echo "=== Verify Selene DTBO backlight node ==="
+          out/scripts/dtc/dtc -I dtb -O dts out/dts_verify/selene.dtbo 2>/dev/null \
+            | awk '/ktd@37 \{/,/^\t*};/' > out/dts_verify/selene.ktd37
+          grep -q "enable-gpios" out/dts_verify/selene.ktd37 \
+            || { echo "selene.dtbo: ktd@37 is missing enable-gpios"; exit 1; }
+          echo "Selene DTBO ktd@37 enable-gpios present"
+
+      - name: List built Selene .ko modules
+        if: always()
+        run: |
+          {
+            echo "=== device-tree .ko files (must be empty for monolithic profile) ==="
+            find kernel_device_modules-6.6 -name '*.ko' | sort
+            echo "=== base-tree .ko files ==="
+            find out -name '*.ko' \
+              -not -path '*/kernel_device_modules-6.6/*' | sort > logs/built_ko.txt
+            cat logs/built_ko.txt
+          } | tee logs/device_ko_check.log
+
+      - name: Package monolithic Selene image, dtbo.img, base DTB and GKI modules
+        run: |
+          set -o pipefail
+          KVER="$(cat out/include/config/kernel.release)"
+          echo "Kernel release: ${KVER}"
+
+          rm -rf staging dist
+          mkdir -p staging dist/dtb dist/meta
+
+          cp out/arch/arm64/boot/Image dist/Image
+          gzip -n -k -c dist/Image > dist/Image.gz
+          cp out/dts_verify/mt6768.dtb dist/dtb/mt6768.dtb
+          cp out/dts_verify/selene.dtbo dist/dtb/selene.dtbo
+          cat dist/Image.gz dist/dtb/mt6768.dtb > dist/Image.gz-dtb
+
+          # Custom selene.dtbo is a CI contract artifact, never a dtbo_a flash
+          # recommendation. LK continues to apply the user's stock DTBO.
+          git -C kernel_device_modules-6.6 rev-parse HEAD > dist/meta/ci-commit.txt
+          git -C kernel-6.6 rev-parse HEAD > dist/meta/base-kernel-commit.txt
+          sha256sum dist/Image.gz-dtb dist/dtb/mt6768.dtb dist/dtb/selene.dtbo \
+            > dist/meta/image-sha256.txt
+          python3 kernel_device_modules-6.6/scripts/ci-inputs.py metadata "$GITHUB_WORKSPACE"
+          cp out/build-profile.json dist/meta/build-profile.json
+          cp kernel_device_modules-6.6/scripts/selene-stock-dtbo.symbols dist/meta/stock-dtbo-fixups.txt
+
+          python3 - <<'PY'
+          import os, struct
+
+          dtbo_path = "dist/dtb/selene.dtbo"
+          out_path = "dist/dtbo.img"
+          data = open(dtbo_path, "rb").read()
+          page_size = 2048
+          hdr_sz = 32
+          ent_sz = 32
+          dt_offset = hdr_sz + ent_sz
+          aligned_dt_len = ((len(data) + 3) // 4) * 4
+          padded_data = data + b"\x00" * (aligned_dt_len - len(data))
+          total_size = dt_offset + len(padded_data)
+
+          # Android dt_table_header & dt_table_entry (version 0, big-endian)
+          header = struct.pack(">8I", 0xd7b7ab1e, total_size, hdr_sz, ent_sz, 1, hdr_sz, page_size, 0)
+          entry = struct.pack(">8I", len(data), dt_offset, 0, 0, 0, 0, 0, 0)
+          with open(out_path, "wb") as f:
+              f.write(header + entry + padded_data)
+          print(f"Created {out_path} ({os.path.getsize(out_path)} bytes, dtbo={len(data)} bytes)")
+          PY
+
+          # The signing key path uses $(DEVICE_MODULES_REL_DIR) relative to
+          # the objtree for modules_install, so point it at the sibling repo
+          # (same as the modular workflow) while build-time traversal keeps
+          # the in-tree symlink name.
+          make -C kernel-6.6 O="${PWD}/out" ARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            KCONFIG_EXT_PREFIX=../kernel_device_modules-6.6/ \
+            DEVICE_MODULES_REL_DIR=../kernel_device_modules-6.6 \
+            INSTALL_MOD_PATH="${GITHUB_WORKSPACE}/staging" \
+            INSTALL_MOD_STRIP=1 \
+            modules_install 2>&1 | tee logs/base_modules_install.log
+
+          python3 kernel_device_modules-6.6/scripts/ci-package-monolithic.py verify "$GITHUB_WORKSPACE"
+          python3 kernel_device_modules-6.6/scripts/ci-package-monolithic.py package "$GITHUB_WORKSPACE"
+          python3 kernel_device_modules-6.6/scripts/ci-package-monolithic.py debug "$GITHUB_WORKSPACE"
+
+          cp out/.config dist/meta/config
+          cp logs/built_ko.txt dist/meta/built_ko.txt
+          cp logs/device_ko_check.log dist/meta/device-ko-check.log
+          {
+            echo "kernel_release=${KVER}"
+            echo "base_kernel_commit=$(cat dist/meta/base-kernel-commit.txt)"
+            echo "selene_commit=${GITHUB_SHA}"
+            echo "ci_run_id=${GITHUB_RUN_ID}"
+            echo "ci_run_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "build_profile=monolithic"
+            echo "device_builtin_modules=$(wc -l < dist/meta/monolithic-builtins.txt)"
+            echo "base_gki_modules=$(wc -l < dist/meta/required-modules.txt)"
+            echo "device_module_ko=$(find kernel_device_modules-6.6 -name '*.ko' | wc -l)"
+          } > dist/meta/BUILD_INFO.txt
+          # SHA256SUMS is explicitly excluded from find's input set.
+          # shellcheck disable=SC2094
+          (cd dist && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
+          ls -lh dist/ dist/dtb/ dist/meta/ dist/gki_modules/ | head -80
+          du -sh dist/ dist/gki_modules/
+
+      - name: Compress matching vmlinux, System.map and unstripped base modules
+        run: |
+          set -euo pipefail
+          ARCHIVE="debug/selene-k66-monolithic-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.zst"
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner \
+            --null --files-from=debug/files.list dist/meta dist/SHA256SUMS \
+            -cf - | zstd -T2 -10 -o "$ARCHIVE"
+          sha256sum "$ARCHIVE" > debug/SHA256SUMS
+
+      - name: Upload build logs and DTBs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: selene-k66-monolithic-build-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            logs/
+            out/dts_verify/
+          if-no-files-found: ignore
+
+      - name: Upload packaged Selene monolithic kernel artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: selene-k66-monolithic-package
+          path: dist/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload matching debug symbols separately
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: selene-k66-monolithic-debug-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            debug/*.tar.zst
+            debug/SHA256SUMS
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
