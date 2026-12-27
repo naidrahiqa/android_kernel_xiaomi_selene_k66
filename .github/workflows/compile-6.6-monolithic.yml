@@ -164,7 +164,7 @@ jobs:
             cat logs/built_ko.txt
           } | tee logs/device_ko_check.log
 
-      - name: Package monolithic Selene image, dtbo.img, base DTB and GKI modules
+      - name: Package monolithic Selene image, base DTB and GKI modules
         run: |
           set -o pipefail
           KVER="$(cat out/include/config/kernel.release)"
@@ -188,28 +188,6 @@ jobs:
           python3 kernel_device_modules-6.6/scripts/ci-inputs.py metadata "$GITHUB_WORKSPACE"
           cp out/build-profile.json dist/meta/build-profile.json
           cp kernel_device_modules-6.6/scripts/selene-stock-dtbo.symbols dist/meta/stock-dtbo-fixups.txt
-
-          python3 - <<'PY'
-          import os, struct
-
-          dtbo_path = "dist/dtb/selene.dtbo"
-          out_path = "dist/dtbo.img"
-          data = open(dtbo_path, "rb").read()
-          page_size = 2048
-          hdr_sz = 32
-          ent_sz = 32
-          dt_offset = hdr_sz + ent_sz
-          aligned_dt_len = ((len(data) + 3) // 4) * 4
-          padded_data = data + b"\x00" * (aligned_dt_len - len(data))
-          total_size = dt_offset + len(padded_data)
-
-          # Android dt_table_header & dt_table_entry (version 0, big-endian)
-          header = struct.pack(">8I", 0xd7b7ab1e, total_size, hdr_sz, ent_sz, 1, hdr_sz, page_size, 0)
-          entry = struct.pack(">8I", len(data), dt_offset, 0, 0, 0, 0, 0, 0)
-          with open(out_path, "wb") as f:
-              f.write(header + entry + padded_data)
-          print(f"Created {out_path} ({os.path.getsize(out_path)} bytes, dtbo={len(data)} bytes)")
-          PY
 
           # The signing key path uses $(DEVICE_MODULES_REL_DIR) relative to
           # the objtree for modules_install, so point it at the sibling repo
