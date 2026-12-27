@@ -9309,19 +9309,18 @@ static int mtk_drm_pm_notifier(struct notifier_block *notifier, unsigned long pm
 /*
  * selene bring-up gate.
  *
- * The very first modeset (fbcon's deferred takeover of the DRM framebuffer)
- * hard-hangs the unit: the USB gadget dies a moment later, the AP watchdog
- * does not reset it and no kernel log survives, so the hang point cannot be
- * read afterwards. Keep fbdev registration - and therefore the deferred
- * takeover - waiting for userspace instead of arming it during lateinit.
+ * Historically the very first modeset (fbcon's deferred takeover of the DRM
+ * framebuffer) hard-hung the unit, so fbdev registration was held back until
+ * userspace wrote selene_fbdev_go. The monolithic boot proved that DRM and
+ * panel probe succeed; a held-back fbdev is why the display stayed blank.
+ *
+ * Arm the fbdev modeset by default now. selene_fbdev_wait=1 keeps the old
+ * hold-back behaviour for debugging:
  *
  *   echo 1 > /sys/module/mediatek_drm/parameters/selene_fbdev_go
- *
- * starts it while a dmesg reader is attached. selene_fbdev_wait=0 restores
- * the old "register immediately" behaviour.
  */
 static int selene_fbdev_go;
-static int selene_fbdev_wait = 1;
+static int selene_fbdev_wait;
 static struct delayed_work selene_fbdev_dw;
 static struct drm_device *selene_fbdev_drm;
 static bool selene_fbdev_scheduled;
