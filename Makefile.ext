@@ -2,7 +2,12 @@
 
 ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
 
-LINUXINCLUDE := $(DEVCIE_MODULES_INCLUDE) $(LINUXINCLUDE)
+dm_prefix := $(if $(filter $(DEVICE_MODULES_REL_DIR),$(src)),,$(DEVICE_MODULES_REL_DIR)/)
+
+LINUXINCLUDE := $(DEVCIE_MODULES_INCLUDE) \
+	-I$(DEVICE_MODULES_PATH)/include \
+	-I$(DEVICE_MODULES_PATH)/include/uapi \
+	$(LINUXINCLUDE)
 
 subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/include -I$(DEVICE_MODULES_PATH)/include/uapi
 
@@ -10,112 +15,59 @@ subdir-ccflags-y += -Werror \
 		-I$(srctree)/$(src)/include \
 		-I$(srctree)/$(src)/include/uapi \
 
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/memory/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/irqchip/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/iio/adc/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/mfd/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/oem/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/nvmem/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/dma/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/ufs/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/char/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/clk/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/clocksource/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/cpufreq/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/soc/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/watchdog/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/dma-buf/heaps/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/regulator/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/leds/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/pinctrl/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/power/supply/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/rtc/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/remoteproc/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/rpmsg/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/keyboard/
-
-obj-$(CONFIG_GOODIX_FINGERPRINT) += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/fingerprint/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/phy/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/thermal/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/spmi/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/tty/serial/8250/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/reset/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/mailbox/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/interconnect/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/i2c/busses/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/i3c/master/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/pwm/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/spi/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/iommu/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/mmc/host/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/tee/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/gpu/drm/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/touchscreen/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/gpu/drm/panel/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/gpu/drm/bridge/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/gpu/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/media/platform/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/usb/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/net/ethernet/stmicro/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/net/phy/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/devfreq/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/sound/soc/codecs/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/sound/soc/mediatek/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/sound/virtio/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/pci/controller/
-
-obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/video/backlight/
+obj-y += $(dm_prefix)drivers/memory/
+obj-y += $(dm_prefix)drivers/irqchip/
+obj-y += $(dm_prefix)drivers/iio/adc/
+obj-y += $(dm_prefix)drivers/mfd/
+obj-y += $(dm_prefix)drivers/oem/
+obj-y += $(dm_prefix)drivers/nvmem/
+obj-y += $(dm_prefix)drivers/dma/mediatek/
+obj-y += $(dm_prefix)drivers/ufs/
+obj-y += $(dm_prefix)drivers/char/
+obj-y += $(dm_prefix)drivers/clk/mediatek/
+obj-y += $(dm_prefix)drivers/clocksource/
+obj-y += $(dm_prefix)drivers/cpufreq/
+obj-y += $(dm_prefix)drivers/soc/mediatek/
+obj-y += $(dm_prefix)drivers/watchdog/
+obj-y += $(dm_prefix)drivers/dma-buf/heaps/
+obj-y += $(dm_prefix)drivers/regulator/
+obj-y += $(dm_prefix)drivers/leds/
+obj-y += $(dm_prefix)drivers/pinctrl/mediatek/
+obj-y += $(dm_prefix)drivers/power/supply/
+obj-y += $(dm_prefix)drivers/rtc/
+obj-y += $(dm_prefix)drivers/remoteproc/
+obj-y += $(dm_prefix)drivers/rpmsg/
+obj-y += $(dm_prefix)drivers/input/keyboard/
+obj-y += $(dm_prefix)drivers/phy/mediatek/
+obj-y += $(dm_prefix)drivers/thermal/mediatek/
+obj-y += $(dm_prefix)drivers/spmi/
+obj-y += $(dm_prefix)drivers/tty/serial/8250/
+obj-y += $(dm_prefix)drivers/reset/
+obj-y += $(dm_prefix)drivers/mailbox/
+obj-y += $(dm_prefix)drivers/interconnect/
+obj-y += $(dm_prefix)drivers/i2c/busses/
+obj-y += $(dm_prefix)drivers/i3c/master/
+obj-y += $(dm_prefix)drivers/pwm/
+obj-y += $(dm_prefix)drivers/spi/
+obj-y += $(dm_prefix)drivers/iommu/
+obj-y += $(dm_prefix)drivers/mmc/host/
+obj-y += $(dm_prefix)drivers/tee/
+obj-y += $(dm_prefix)drivers/gpu/drm/mediatek/
+obj-y += $(dm_prefix)drivers/input/touchscreen/
+obj-y += $(dm_prefix)drivers/input/fingerprint/
+obj-y += $(dm_prefix)drivers/gpu/drm/panel/
+obj-y += $(dm_prefix)drivers/gpu/drm/bridge/
+obj-y += $(dm_prefix)drivers/gpu/mediatek/
+obj-y += $(dm_prefix)drivers/media/platform/
+obj-y += $(dm_prefix)drivers/usb/
+obj-y += $(dm_prefix)drivers/net/ethernet/stmicro/
+obj-y += $(dm_prefix)drivers/net/phy/
+obj-y += $(dm_prefix)drivers/devfreq/
+obj-y += $(dm_prefix)drivers/misc/mediatek/
+obj-y += $(dm_prefix)sound/soc/codecs/
+obj-y += $(dm_prefix)sound/soc/mediatek/
+obj-y += $(dm_prefix)sound/virtio/
+obj-y += $(dm_prefix)drivers/pci/controller/
+obj-y += $(dm_prefix)drivers/video/backlight/
 
 endif
