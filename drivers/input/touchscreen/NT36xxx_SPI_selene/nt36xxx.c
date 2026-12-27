@@ -254,7 +254,12 @@ static inline int32_t spi_read_write(struct spi_device *client, uint8_t *buf, si
 		.len    = len,
 	};
 
-	if (!len || len > NVT_TRANSFER_LEN)
+	/*
+	 * nvt_write_sram() writes NVT_TRANSFER_LEN payload bytes plus the
+	 * 1-byte offset prefix, so allow NVT_TRANSFER_LEN + 1 on the wire.
+	 * ts->xbuf/ts->rbuf are allocated with the extra byte for this.
+	 */
+	if (!len || len > NVT_TRANSFER_LEN + 1)
 		return -EINVAL;
 
 	memset(ts->xbuf, 0, len + DUMMY_BYTES);
