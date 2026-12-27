@@ -2,7 +2,9 @@
 #
 # Makefile for the touchscreen drivers.
 #
+ifneq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
 obj-m += tui-common.o
+endif
 TOUCH_LISTS := $(subst ",,$(CONFIG_TOUCHSCREEN_MTK_TOUCH))
 obj-y += $(foreach TOUCH,$(TOUCH_LISTS),$(TOUCH)/)
 
