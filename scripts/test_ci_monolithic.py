@@ -240,6 +240,83 @@ class MonolithicPackageTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "non-base module"):
                     PACKAGE.package(workspace, Path(tmp2) / "dist")
 
+    def test_package_validates_transitive_depmod_closure(self):
+        version = "6.6-test-dirty"
+        good_dep = (
+            "kernel/drivers/test/a.ko: kernel/drivers/test/b.ko kernel/drivers/test/c.ko\n"
+            "kernel/drivers/test/b.ko: kernel/drivers/test/c.ko\n"
+            "kernel/drivers/test/c.ko:\n"
+        )
+
+        def fixture(tmp, dep_text, declared):
+            workspace = Path(tmp)
+            self._out_fixture(workspace)
+            root = workspace / "staging/lib/modules" / version
+            for name in ("a", "b", "c"):
+                module = root / f"kernel/drivers/test/{name}.ko"
+                module.parent.mkdir(parents=True, exist_ok=True)
+                module.write_bytes(f"fixture {name}".encode())
+            (root / "modules.dep").write_text(dep_text)
+            (root / "modules.order").write_text("".join(
+                f"kernel/drivers/test/{name}.ko\n" for name in ("a", "b", "c")
+            ))
+            for name in ("modules.alias", "modules.softdep",
+                         "modules.builtin", "modules.builtin.modinfo"):
+                (root / name).write_text("")
+
+            def info(path, field):
+                if field == "name":
+                    return path.stem
+                if field == "vermagic":
+                    return f"{version} SMP mod_unload modversions aarch64"
+                if field == "depends":
+                    return declared.get(path.stem, "")
+                return ""
+
+            return workspace, info
+
+        # depmod 34.4 records the transitive closure, while modinfo only has
+        # direct dependencies: a -> b -> c must be accepted as a == {b, c}.
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace, info = fixture(tmp, good_dep, {"a": "b", "b": "c"})
+            with patch.object(PACKAGE, "modinfo", side_effect=info):
+                PACKAGE.package(workspace)
+            inventory = json.loads(
+                (workspace / "dist/meta/module-inventory.json").read_text()
+            )
+            self.assertEqual(inventory[0]["depends"], ["b"])
+            dep = (workspace / "dist/meta/modules.dep").read_text()
+            self.assertIn("a.ko: b.ko c.ko\n", dep.splitlines(keepends=True)[0])
+
+        bad_missing = good_dep.replace(
+            "a.ko: kernel/drivers/test/b.ko kernel/drivers/test/c.ko",
+            "a.ko: kernel/drivers/test/b.ko",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace, info = fixture(tmp, bad_missing, {"a": "b", "b": "c"})
+            with patch.object(PACKAGE, "modinfo", side_effect=info):
+                with self.assertRaisesRegex(
+                        ValueError, r"closure=\['b', 'c'\] depmod=\['b'\]"):
+                    PACKAGE.package(workspace)
+
+        bad_extra = (
+            "kernel/drivers/test/a.ko: kernel/drivers/test/b.ko kernel/drivers/test/c.ko\n"
+            "kernel/drivers/test/b.ko:\n"
+            "kernel/drivers/test/c.ko:\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace, info = fixture(tmp, bad_extra, {"a": "b"})
+            with patch.object(PACKAGE, "modinfo", side_effect=info):
+                with self.assertRaisesRegex(
+                        ValueError, r"closure=\['b'\] depmod=\['b', 'c'\]"):
+                    PACKAGE.package(workspace)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace, info = fixture(tmp, good_dep, {"a": "ghost", "b": "c"})
+            with patch.object(PACKAGE, "modinfo", side_effect=info):
+                with self.assertRaisesRegex(ValueError, "Unknown ELF dependency"):
+                    PACKAGE.package(workspace)
+
 
 class WorkflowContractTest(unittest.TestCase):
     def test_monolithic_workflow_is_separate_and_preserves_modular_profile(self):

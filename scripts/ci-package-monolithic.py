@@ -111,6 +111,18 @@ def modinfo(path, field):
     return subprocess.check_output(["modinfo", "-F", field, str(path)], text=True).strip()
 
 
+def dependency_closure(filename, direct, names):
+    closure = set()
+    stack = list(direct[filename])
+    while stack:
+        dependency = stack.pop()
+        if dependency in closure:
+            continue
+        closure.add(dependency)
+        stack.extend(direct[names[dependency]])
+    return closure
+
+
 def verify_monolithic_build(out, repo=None):
     config = out / ".config"
     if not config.is_file():
@@ -169,6 +181,19 @@ def package(workspace, dist=None):
         raise ValueError(f"Missing installed base module tree: {root}")
     modules = index_modules(root)
     graph = flat_dependencies((root / "modules.dep").read_text(), modules)
+    names = {normalized(filename): filename for filename in modules}
+    builtin = {normalized(Path(line).name) for line in
+               (root / "modules.builtin").read_text().splitlines() if line.strip()}
+    direct = {}
+    for filename, path in modules.items():
+        declared = {normalized(dep) for dep in modinfo(path, "depends").split(",") if dep}
+        declared -= builtin
+        unknown = declared - names.keys()
+        if unknown:
+            raise ValueError(
+                f"Unknown ELF dependency for {filename}: {sorted(unknown)}"
+            )
+        direct[filename] = declared
 
     for filename, path in modules.items():
         rel = path.relative_to(root)
@@ -184,12 +209,14 @@ def package(workspace, dist=None):
         vermagic = modinfo(path, "vermagic")
         if not vermagic or vermagic.split()[0] != version:
             raise ValueError(f"Kernel release mismatch in {filename}: {vermagic}")
-        declared = {normalized(dep) for dep in modinfo(path, "depends").split(",") if dep}
+        declared = direct[filename]
+        closure = dependency_closure(filename, direct, names)
         flattened = {normalized(dep) for dep in graph[filename]}
-        if declared != flattened:
+        if closure != flattened:
             raise ValueError(
                 f"ELF dependency closure disagrees with depmod for {filename}: "
-                f"declared={sorted(declared)} depmod={sorted(flattened)}"
+                f"declared={sorted(declared)} closure={sorted(closure)} "
+                f"depmod={sorted(flattened)}"
             )
         destination = dist / "gki_modules" / filename
         destination.parent.mkdir(parents=True, exist_ok=True)
