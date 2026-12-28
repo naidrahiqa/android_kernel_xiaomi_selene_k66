@@ -62,6 +62,12 @@ BUILTIN_REQUIRED = {
     "CONFIG_DEVICE_MODULES_DMABUF_HEAPS_REFILL": "y",
     "CONFIG_DEVICE_MODULES_ION_COMPAT": "y",
 
+    # Selene MDP command-queue extension and legacy multimedia DVFS
+    "CONFIG_MTK_MDP": "y",
+    "CONFIG_MTK_MDP_MT6768": "y",
+    "CONFIG_MTK_MMDVFS": "y",
+    "CONFIG_MTK_FB_MMDVFS_SUPPORT": "y",
+
     # eMMC storage
     "CONFIG_DEVICE_MODULES_MMC_MTK_PRO": "y",
     "CONFIG_DEVICE_MODULES_MMC_CQHCI": "y",
