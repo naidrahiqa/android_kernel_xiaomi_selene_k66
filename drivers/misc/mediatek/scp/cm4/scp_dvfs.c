@@ -628,7 +628,7 @@ int scp_request_freq(void)
 	return 0;
 }
 
-void wait_scp_dvfs_init_done(void)
+int wait_scp_dvfs_init_done(void)
 {
 	int count = 0;
 
@@ -638,8 +638,10 @@ void wait_scp_dvfs_init_done(void)
 		if (count > 3000) {
 			pr_err("SCP dvfs driver init fail\n");
 			WARN_ON(1);
+			return -ETIMEDOUT;
 		}
 	}
+	return 0;
 }
 
 int scp_pll_ctrl_set(unsigned int pll_ctrl_flag, unsigned int pll_sel)
@@ -1659,10 +1661,13 @@ static const struct dev_pm_ops mt_scp_dvfs_pm_ops = {
 	.restore_early = mt_scp_dvfs_pm_restore_early,
 };
 
-struct platform_device mt_scp_dvfs_pdev = {
-	.name = "mt-scpdvfs",
-	.id = -1,
-};
+/*
+ * Allocated at runtime: a static platform_device has no release() and lives in
+ * module memory, so it must not outlive a failed module init.
+ */
+static struct platform_device *mt_scp_dvfs_pdev;
+static bool mt_scp_dvfs_pdrv_registered;
+static bool mt_scp_dvfs_syscore_registered;
 
 static struct platform_driver mt_scp_dvfs_pdrv __refdata = {
 	.probe = mt_scp_dvfs_pdrv_probe,
@@ -1695,13 +1700,17 @@ int __init scp_dvfs_init(void)
 	/* init proc */
 	if (mt_scp_dvfs_create_procfs()) {
 		pr_err("mt_scp_dvfs_create_procfs fail..\n");
+		ret = -ENOMEM;
 		goto fail;
 	}
 #endif /* CONFIG_PROC_FS */
 
 	/* register platform device/driver */
-	ret = platform_device_register(&mt_scp_dvfs_pdev);
-	if (ret) {
+	mt_scp_dvfs_pdev = platform_device_register_simple("mt-scpdvfs", -1,
+							   NULL, 0);
+	if (IS_ERR(mt_scp_dvfs_pdev)) {
+		ret = PTR_ERR(mt_scp_dvfs_pdev);
+		mt_scp_dvfs_pdev = NULL;
 		pr_err("fail to register scp dvfs device @ %s()\n", __func__);
 		goto fail;
 	}
@@ -1709,27 +1718,55 @@ int __init scp_dvfs_init(void)
 	ret = platform_driver_register(&mt_scp_dvfs_pdrv);
 	if (ret) {
 		pr_err("fail to register scp dvfs driver @ %s()\n", __func__);
-		platform_device_unregister(&mt_scp_dvfs_pdev);
 		goto fail;
 	}
+	mt_scp_dvfs_pdrv_registered = true;
 
 	scp_suspend_lock = wakeup_source_register(NULL, "scp wakelock");
 
 	mt_scp_dvfs_ipi_init();
 
 	register_syscore_ops(&mt_scp_dvfs_syscore_ops);
+	mt_scp_dvfs_syscore_registered = true;
 
 	pr_err("%s success\n", __func__);
 	return 0;
 fail:
+	scp_dvfs_cleanup();
 	WARN_ON(1);
-	return -1;
+	return ret ? ret : -EINVAL;
+}
+
+/*
+ * Undo scp_dvfs_init(). Not __exit: scp_init() calls it on its error paths,
+ * otherwise the driver, device, syscore ops and procfs entries stay registered
+ * after the module memory is freed.
+ */
+void scp_dvfs_cleanup(void)
+{
+	if (mt_scp_dvfs_syscore_registered) {
+		unregister_syscore_ops(&mt_scp_dvfs_syscore_ops);
+		mt_scp_dvfs_syscore_registered = false;
+	}
+	if (scp_suspend_lock) {
+		wakeup_source_unregister(scp_suspend_lock);
+		scp_suspend_lock = NULL;
+	}
+	if (mt_scp_dvfs_pdrv_registered) {
+		platform_driver_unregister(&mt_scp_dvfs_pdrv);
+		mt_scp_dvfs_pdrv_registered = false;
+	}
+	if (mt_scp_dvfs_pdev) {
+		platform_device_unregister(mt_scp_dvfs_pdev);
+		mt_scp_dvfs_pdev = NULL;
+	}
+#if IS_ENABLED(CONFIG_PROC_FS)
+	remove_proc_subtree("scp_dvfs", NULL);
+#endif
 }
 
 void __exit scp_dvfs_exit(void)
 {
-	unregister_syscore_ops(&mt_scp_dvfs_syscore_ops);
-	platform_driver_unregister(&mt_scp_dvfs_pdrv);
-	platform_device_unregister(&mt_scp_dvfs_pdev);
+	scp_dvfs_cleanup();
 }
 

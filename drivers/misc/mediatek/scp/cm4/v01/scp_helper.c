@@ -18,6 +18,7 @@
 #include <linux/of_address.h>
 #include <linux/of_fdt.h>
 #include <linux/of_irq.h>
+#include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/poll.h>         /* needed by poll */
 #include <linux/sched.h>
@@ -908,6 +909,8 @@ static struct miscdevice scp_device = {
 };
 
 
+static int create_scp_attrs(void);
+
 /*
  * register /dev and /sys files
  * @return:     0: success, otherwise: fail
@@ -921,6 +924,17 @@ static int create_files(void)
 		pr_err("[SCP] misc register failed\n");
 		return ret;
 	}
+
+	ret = create_scp_attrs();
+	if (unlikely(ret != 0))
+		misc_deregister(&scp_device);
+	return ret;
+}
+
+/* sysfs attributes of the scp misc device; create_files() undoes on error */
+static int create_scp_attrs(void)
+{
+	int ret = 0;
 
 #if SCP_LOGGER_ENABLE
 	ret = device_create_file(scp_device.this_device
@@ -1868,12 +1882,68 @@ static struct platform_driver mtk_scpsys_device = {
 };
 
 /*
+ * scp_device_probe() did not run while mtk_scp_device was registered.
+ * Log the state of the "mediatek,scp" device (exists? bound? suppliers?
+ * async?), then try one explicit attach. A probe that runs prints the usual
+ * initcall_debug "probe of ... returned" line.
+ */
+static void scp_diag_and_retry_attach(void)
+{
+	struct device_node *np;
+	struct platform_device *pdev;
+	struct device *dev;
+	struct device_link *link;
+	struct fwnode_link *flink;
+	int ret;
+
+	np = of_find_matching_node(NULL, scp_of_ids);
+	if (!np) {
+		pr_err("[SCP] diag: no DT node matches mediatek,scp\n");
+		return;
+	}
+
+	pdev = of_find_device_by_node(np);
+	if (!pdev) {
+		pr_err("[SCP] diag: %pOF available=%d populated=%d, no platform device\n",
+		       np, of_device_is_available(np),
+		       of_node_check_flag(np, OF_POPULATED));
+		of_node_put(np);
+		return;
+	}
+	dev = &pdev->dev;
+
+	pr_err("[SCP] diag: %s registered=%d driver=%s links.status=%d can_match=%d of_node_reused=%d override=%s probe_type=%d async_req=%d\n",
+	       dev_name(dev), device_is_registered(dev),
+	       dev->driver ? dev->driver->name : "none",
+	       dev->links.status, dev->can_match, dev->of_node_reused,
+	       pdev->driver_override ? pdev->driver_override : "none",
+	       mtk_scp_device.driver.probe_type,
+	       THIS_MODULE->async_probe_requested);
+	list_for_each_entry(flink, &np->fwnode.suppliers, c_hook)
+		pr_err("[SCP] diag: waits for fwnode supplier %pfwf\n",
+		       flink->supplier);
+	list_for_each_entry(link, &dev->links.suppliers, c_node)
+		pr_err("[SCP] diag: devlink supplier %s status=%d flags=0x%x\n",
+		       dev_name(link->supplier), link->status, link->flags);
+
+	if (!dev->driver && device_is_registered(dev)) {
+		ret = device_attach(dev);
+		pr_err("[SCP] diag: retry device_attach(%s)=%d scp_enable=%u\n",
+		       dev_name(dev), ret, scp_enable[SCP_A_ID]);
+	}
+
+	put_device(dev);
+	of_node_put(np);
+}
+
+/*
  * driver initialization entry point
  */
 static int __init scp_init(void)
 {
 	int ret = 0;
 	int i = 0;
+	bool pm_nb_registered = false;
 #if SCP_BOOT_TIME_OUT_MONITOR
 	scp_ready_timer[SCP_A_ID].tid = SCP_A_TIMER;
 	timer_setup(&(scp_ready_timer[SCP_A_ID].tl), scp_wait_ready_timeout, 0);
@@ -1890,8 +1960,14 @@ static int __init scp_init(void)
 	}
 
 #if SCP_DVFS_INIT_ENABLE
-	scp_dvfs_init();
-	wait_scp_dvfs_init_done();
+	ret = scp_dvfs_init();
+	if (ret) {
+		pr_err("[SCP] scp_dvfs_init failed %d\n", ret);
+		return ret;
+	}
+	ret = wait_scp_dvfs_init_done();
+	if (ret)
+		goto err_dvfs;
 
 	/* pll maybe gate, request pll before access any scp reg/sram */
 	scp_pll_ctrl_set(PLL_ENABLE, CLK_26M);
@@ -1907,19 +1983,25 @@ static int __init scp_init(void)
 #endif
 #endif  // CONFIG_FPGA_EARLY_PORTING
 
-	if (platform_driver_register(&mtk_scp_device)) {
+	ret = platform_driver_register(&mtk_scp_device);
+	if (ret) {
 		pr_err("[SCP] scp probe fail\n");
 		goto err;
 	}
 
-	if (platform_driver_register(&mtk_scpsys_device)) {
+	ret = platform_driver_register(&mtk_scpsys_device);
+	if (ret) {
 		pr_err("[SCP] scpsys probe fail\n");
 		goto err_1;
 	}
 
+	if (!scp_enable[SCP_A_ID])
+		scp_diag_and_retry_attach();
+
 	/* skip initial if dts status = "disable" */
 	if (!scp_enable[SCP_A_ID]) {
 		pr_err("[SCP] scp disabled!!\n");
+		ret = -ENODEV;
 		goto err_2;
 	}
 	/* scp platform initialise */
@@ -1927,13 +2009,19 @@ static int __init scp_init(void)
 	pr_debug("[SCP] platform init\n");
 	scp_awake_init();
 	scp_workqueue = create_singlethread_workqueue("SCP_WQ");
+	if (!scp_workqueue) {
+		ret = -ENOMEM;
+		goto err_2;
+	}
 	ret = scp_excep_init();
 	if (ret) {
 		pr_debug("[SCP]Excep Init Fail\n");
-		goto err_2;
+		ret = -ENOMEM;
+		goto err_wq;
 	}
 
 	/* scp ipi initialise */
+	ret = -ENOMEM;
 	scp_send_buff[SCP_A_ID] = kmalloc((size_t) SHARE_BUF_SIZE, GFP_KERNEL);
 	if (!scp_send_buff[SCP_A_ID])
 		goto err_3;
@@ -1957,13 +2045,15 @@ static int __init scp_init(void)
 	ret = register_pm_notifier(&scp_pm_notifier_block);
 	if (ret)
 		pr_err("[SCP] failed to register PM notifier %d\n", ret);
+	else
+		pm_nb_registered = true;
 
 	/* scp sysfs initialise */
 	pr_debug("[SCP] sysfs init\n");
 	ret = create_files();
 	if (unlikely(ret != 0)) {
 		pr_err("[SCP] create files failed\n");
-		goto err_3;
+		goto err_pm;
 	}
 
 	/* scp request irq */
@@ -1972,7 +2062,7 @@ static int __init scp_init(void)
 			IRQF_TRIGGER_NONE, "SCP A IPC2HOST", NULL);
 	if (ret) {
 		pr_err("[SCP] CM4 A require irq failed\n");
-		goto err_3;
+		goto err_files;
 	}
 
 #if SCP_LOGGER_ENABLE
@@ -1980,10 +2070,12 @@ static int __init scp_init(void)
 	pr_debug("[SCP] logger init\n");
 	/*create wq for scp logger*/
 	scp_logger_workqueue = create_singlethread_workqueue("SCP_LOG_WQ");
-	if (scp_logger_init(scp_get_reserve_mem_virt(SCP_A_LOGGER_MEM_ID),
+	if (!scp_logger_workqueue ||
+	    scp_logger_init(scp_get_reserve_mem_virt(SCP_A_LOGGER_MEM_ID),
 		scp_get_reserve_mem_size(SCP_A_LOGGER_MEM_ID)) == -1) {
 		pr_err("[SCP] scp_logger_init_fail\n");
-		goto err_3;
+		ret = -ENOMEM;
+		goto err_late;
 	}
 #endif
 #if ENABLE_SCP_EMI_PROTECTION
@@ -1997,8 +2089,10 @@ static int __init scp_init(void)
 	/* The function, sending parameters to scp must be anchored before
 	 * 1. disabling 26M, 2. resetting SCP
 	 */
-	if (params_to_scp() != 0)
-		goto err_3;
+	if (params_to_scp() != 0) {
+		ret = -EIO;
+		goto err_late;
+	}
 #endif
 
 #if SCP_DVFS_INIT_ENABLE
@@ -2009,20 +2103,52 @@ static int __init scp_init(void)
 	driver_init_done = true;
 	reset_scp(SCP_ALL_ENABLE);
 
-	return ret;
+	return 0;
 
+	/*
+	 * Undo in reverse order. Everything registered here points into this
+	 * module, which is freed when init fails.
+	 */
+err_late: __maybe_unused
+#if SCP_LOGGER_ENABLE
+	scp_logger_uninit();
+	if (scp_logger_workqueue) {
+		destroy_workqueue(scp_logger_workqueue);
+		scp_logger_workqueue = NULL;
+	}
+#endif
+	free_irq(scpreg.irq, NULL);
+err_files:
+	misc_deregister(&scp_device);
+err_pm:
+	if (pm_nb_registered)
+		unregister_pm_notifier(&scp_pm_notifier_block);
 err_3:
+	kfree(scp_send_buff[SCP_A_ID]);
+	scp_send_buff[SCP_A_ID] = NULL;
+	kfree(scp_recv_buff[SCP_A_ID]);
+	scp_recv_buff[SCP_A_ID] = NULL;
 	scp_excep_cleanup();
+err_wq:
+	destroy_workqueue(scp_workqueue);
+	scp_workqueue = NULL;
 err_2:
-	platform_driver_register(&mtk_scpsys_device);
+	platform_driver_unregister(&mtk_scpsys_device);
 err_1:
 	platform_driver_unregister(&mtk_scp_device);
 err:
 #if SCP_DVFS_INIT_ENABLE
+#if !IS_ENABLED(CONFIG_FPGA_EARLY_PORTING)
+	scp_resource_req_ext(SPM_RESOURCE_RELEASE);
+#endif
+	/* SPM keeps this pointer and calls it on wakeup */
+	scp_register_print_ipi_id_cb(NULL);
 	/* remember to release pll */
 	scp_pll_ctrl_set(PLL_DISABLE, CLK_26M);
+err_dvfs:
+	scp_dvfs_cleanup();
 #endif
-	return -1;
+	return ret;
 }
 
 /*
