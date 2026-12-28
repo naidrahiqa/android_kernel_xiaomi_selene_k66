@@ -43,9 +43,11 @@ subdir-ccflags-y += -DIMGSENSOR_ISP4_T_REF
 endif
 
 
+IMGSENSOR_SRC_ABS := $(if $(filter /%,$(src)),$(src),$(srctree)/$(src))
+
 define add_subdrv
 $(eval subdrv-rpath = $1)
-$(eval include $(src)/$1/Makefile)
+$(eval include $(IMGSENSOR_SRC_ABS)/$1/Makefile)
 endef
 
 define FILTER_DRV
