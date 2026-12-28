@@ -15,6 +15,7 @@
 #include <linux/regmap.h>
 #include "../../oem/bklic.h"
 #include "lm3697.h"
+#include "mtk_disp_notify.h"
 
 #define LM3697_REG_ENABLE		0x10
 #define LM3697_REG_HVLED_CFG		0x13
@@ -35,6 +36,10 @@ struct lm3697 {
 	struct regmap *regmap;
 	struct gpio_desc *enable_gpio;
 	struct mutex lock;
+	struct notifier_block disp_nb;
+	/* Last requested level, applied again when the display turns on */
+	unsigned int brightness;
+	bool blanked;
 };
 
 static struct lm3697 *lm3697_chip;
@@ -102,12 +107,44 @@ int lm3697_set_brightness(int brightness, int div)
 		brightness = 6;
 
 	mutex_lock(&lm3697->lock);
-	ret = __lm3697_set_brightness(lm3697, brightness);
+	lm3697->brightness = brightness;
+	/* While the display is off, keep the level for when it turns on */
+	ret = lm3697->blanked ? 0 : __lm3697_set_brightness(lm3697, brightness);
 	mutex_unlock(&lm3697->lock);
 
 	return ret;
 }
 EXPORT_SYMBOL_GPL(lm3697_set_brightness);
+
+/*
+ * The level is set through lm3697_set_brightness() by leds-mtk-disp, which
+ * stops calling it once the display is off; in charger mode nothing ever
+ * sets it to 0. Turn the backlight off with the display and restore the
+ * level when the display is turned back on.
+ */
+static int lm3697_disp_notify(struct notifier_block *nb, unsigned long event,
+			      void *data)
+{
+	struct lm3697 *lm3697 = container_of(nb, struct lm3697, disp_nb);
+	int *blank = data;
+
+	if (!blank)
+		return NOTIFY_DONE;
+
+	mutex_lock(&lm3697->lock);
+	if (event == MTK_DISP_EARLY_EVENT_BLANK &&
+	    *blank == MTK_DISP_BLANK_POWERDOWN && !lm3697->blanked) {
+		lm3697->blanked = true;
+		__lm3697_set_brightness(lm3697, 0);
+	} else if (event == MTK_DISP_EVENT_BLANK &&
+		   *blank == MTK_DISP_BLANK_UNBLANK && lm3697->blanked) {
+		lm3697->blanked = false;
+		__lm3697_set_brightness(lm3697, lm3697->brightness);
+	}
+	mutex_unlock(&lm3697->lock);
+
+	return NOTIFY_DONE;
+}
 
 static int lm3697_probe(struct i2c_client *client)
 {
@@ -156,8 +193,16 @@ static int lm3697_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to initialise controller\n");
 
+	/* The init sequence leaves the backlight at full scale */
+	lm3697->brightness = LM3697_MAX_BRT;
+
 	i2c_set_clientdata(client, lm3697);
 	WRITE_ONCE(lm3697_chip, lm3697);
+
+	lm3697->disp_nb.notifier_call = lm3697_disp_notify;
+	ret = mtk_disp_notifier_register("lm3697", &lm3697->disp_nb);
+	if (ret)
+		dev_warn(dev, "failed to register display notifier: %d\n", ret);
 	dev_info(dev, "LM3697 backlight ready (fixed current 27.4 mA)\n");
 
 	return 0;
@@ -167,6 +212,7 @@ static void lm3697_remove(struct i2c_client *client)
 {
 	struct lm3697 *lm3697 = i2c_get_clientdata(client);
 
+	mtk_disp_notifier_unregister(&lm3697->disp_nb);
 	if (READ_ONCE(lm3697_chip) == lm3697)
 		WRITE_ONCE(lm3697_chip, NULL);
 

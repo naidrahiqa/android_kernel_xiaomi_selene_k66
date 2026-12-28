@@ -16,4 +16,6 @@
 
 obj-$(CONFIG_BACKLIGHT_SGM37604A)		+= sgm37604a.o
 obj-$(CONFIG_BACKLIGHT_LM3697)		+= lm3697.o
+CFLAGS_lm3697.o				+= -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2/
 obj-$(CONFIG_BACKLIGHT_KTD3136)		+= ktd3136.o
+CFLAGS_ktd3136.o			+= -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2/
