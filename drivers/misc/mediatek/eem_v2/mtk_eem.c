@@ -3260,6 +3260,7 @@ static irqreturn_t eem_isr(int irq, void *dev_id)
 	unsigned long flags;
 	struct eem_det *det = NULL;
 	int i;
+	bool handled = false;
 
 	FUNC_ENTER(FUNC_LV_MODULE);
 
@@ -3279,6 +3280,7 @@ static irqreturn_t eem_isr(int irq, void *dev_id)
 		/*mt_eem_reg_dump_locked(); */
 
 		eem_isr_handler(det);
+		handled = true;
 		mt_ptp_unlock(&flags);
 	}
 
@@ -3286,7 +3288,7 @@ static irqreturn_t eem_isr(int irq, void *dev_id)
 
 	FUNC_EXIT(FUNC_LV_MODULE);
 
-	return IRQ_HANDLED;
+	return handled ? IRQ_HANDLED : IRQ_NONE;
 }
 
 void eem_init02(const char *str)
@@ -3437,7 +3439,7 @@ det->ops->get_volt(det));
 
 }
 #endif
-void eem_init01(void)
+int eem_init01(void)
 {
 	struct eem_det *det;
 	struct eem_ctrl *ctrl;
@@ -3545,7 +3547,7 @@ __func__, __LINE__, det->name, det->real_vboot, det->VBOOT);
 	}
 	if (init01_failed) {
 		FUNC_EXIT(FUNC_LV_LOCAL);
-		return;
+		return -ETIMEDOUT;
 	}
 
 #if ENABLE_LOO_G
@@ -3563,6 +3565,7 @@ __func__, __LINE__, det->name, det->real_vboot, det->VBOOT);
 #endif
 	eem_init02(__func__);
 	FUNC_EXIT(FUNC_LV_LOCAL);
+	return 0;
 }
 
 #if EN_EEM
@@ -3805,8 +3808,8 @@ static int eem_probe(struct platform_device *pdev)
 	informEEMisReady = 1;
 
 	/* set EEM IRQ */
-	ret = request_irq(eem_irq_number, eem_isr,
-			IRQF_TRIGGER_HIGH, "eem", NULL);
+	/* flags 0: keep the DT trigger (LEVEL_LOW through sysirq) */
+	ret = request_irq(eem_irq_number, eem_isr, 0, "eem", NULL);
 	if (ret) {
 		eem_error("EEM IRQ register failed (%d)\n", ret);
 		WARN_ON(1);
@@ -3868,7 +3871,14 @@ static int eem_probe(struct platform_device *pdev)
 #endif
 
 
-	eem_init01();
+	ret = eem_init01();
+	if (ret) {
+		eem_error("init01 failed (%d), freeing EEM IRQ\n", ret);
+		ptp_data[0] = 0;
+		free_irq(eem_irq_number, NULL);
+		FUNC_EXIT(FUNC_LV_MODULE);
+		return -ENODEV;
+	}
 
 	ptp_data[0] = 0;
 
