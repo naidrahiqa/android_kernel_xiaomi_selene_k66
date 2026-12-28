@@ -1718,6 +1718,7 @@ static int mtk_spi_probe(struct platform_device *pdev)
 	struct mtk_spi *mdata;
 	const struct of_device_id *of_id;
 	int i, irq, ret, addr_bits;
+	u32 num_cs;
 	const char *clk_type = NULL;
 
 	master = spi_alloc_master(&pdev->dev, sizeof(*mdata));
@@ -1914,6 +1915,17 @@ static int mtk_spi_probe(struct platform_device *pdev)
 			goto err_put_master;
 		}
 #endif
+
+		/*
+		 * The hardware always drives the selected pad, whatever the
+		 * logical chip select is. The stock dtbo puts a second touch
+		 * controller at reg = <1> on the same pad, so let the DT widen
+		 * the logical range with "num-cs" for a single pad.
+		 */
+		if (mdata->pad_num == 1 &&
+		    !of_property_read_u32(pdev->dev.of_node, "num-cs", &num_cs) &&
+		    num_cs > master->num_chipselect)
+			master->num_chipselect = num_cs;
 	}
 
 	if (mdata->dev_comp->dma_ext)

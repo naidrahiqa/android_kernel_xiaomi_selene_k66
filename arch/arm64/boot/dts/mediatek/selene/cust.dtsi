@@ -515,3 +515,8 @@
 	mediatek,kpd-hw-factory-key = <0>;
 	status = "okay";
 };
+
+/* Stock dtbo adds focaltech@1 on spi0 (one hardware pad): widen logical cs range. */
+&spi0 {
+	num-cs = <2>;
+};

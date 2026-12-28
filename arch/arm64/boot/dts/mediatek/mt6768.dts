@@ -3313,6 +3313,12 @@ transparent_hugepage=never";
 
 	spi0:spi0@1100a000 {
 		compatible = "mediatek,mt6765-spi";
+		/*
+		 * The stock dtbo adds focaltech@1 on spi0 although the
+		 * controller has one hardware pad; pad-select fixes the pad
+		 * and this only widens the logical chip-select range.
+		 */
+		num-cs = <2>;
 		mediatek,pad-select = <0>, <1>;
 		reg = <0 0x1100a000 0 0x1000>;
 		interrupts = <GIC_SPI 138 IRQ_TYPE_LEVEL_LOW>;
