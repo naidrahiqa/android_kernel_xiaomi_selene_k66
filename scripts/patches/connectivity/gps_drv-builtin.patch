@@ -1,0 +1,10 @@
+--- a/Makefile
++++ b/Makefile
+@@ -68,3 +68,7 @@
+ MODULE_NAME := gps_drv
++ifeq ($(CONFIG_WLAN_DRV_BUILD_IN),y)
++obj-y += $(MODULE_NAME).o
++else
+ obj-m += $(MODULE_NAME).o
++endif
+ 

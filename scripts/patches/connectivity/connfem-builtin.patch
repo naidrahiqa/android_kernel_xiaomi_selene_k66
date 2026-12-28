@@ -1,0 +1,10 @@
+--- a/Kbuild
++++ b/Kbuild
+@@ -52,3 +52,7 @@
+ MODULE_NAME := connfem
++ifeq ($(CONFIG_WLAN_DRV_BUILD_IN),y)
++obj-y += $(MODULE_NAME).o
++else
+ obj-m += $(MODULE_NAME).o
++endif
+ 

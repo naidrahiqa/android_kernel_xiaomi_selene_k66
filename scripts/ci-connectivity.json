@@ -17,7 +17,16 @@
       "commit": "8a665a04c76989bafbf2bf664abf7e1901c23ca8",
       "target": ".",
       "module": "connfem.ko",
-      "flags": []
+      "flags": [],
+      "patches": [
+        {
+          "path": "patches/connectivity/connfem-builtin.patch",
+          "sha256": "9e3952102d0bfabe223e7f17129809fa2d0a109d022710d8238a519b4c00f065",
+          "files": [
+            "Kbuild"
+          ]
+        }
+      ]
     },
     {
       "path": "common",
@@ -37,6 +46,15 @@
       "module": "bt_drv_connac1x.ko",
       "flags": [
         "BT_PLATFORM=connac1x"
+      ],
+      "patches": [
+        {
+          "path": "patches/connectivity/bt_drv_connac1x-builtin.patch",
+          "sha256": "8789fe029a92afa50e8154115df3c833994137b2acafe2f8ea01fe3d7756e8dc",
+          "files": [
+            "wmt/Kbuild"
+          ]
+        }
       ]
     },
     {
@@ -49,6 +67,15 @@
         "CONNAC_VER=1_0",
         "MODULE_NAME=wmt_chrdev_wifi",
         "WLAN_BUILD_COMMON=1"
+      ],
+      "patches": [
+        {
+          "path": "patches/connectivity/wmt_chrdev_wifi-builtin.patch",
+          "sha256": "3b36b41acde879de603716719b814f92658f8575820be9bdeb97cb0ab6d1535d",
+          "files": [
+            "Kbuild"
+          ]
+        }
       ]
     },
     {
@@ -73,6 +100,20 @@
           "files": [
             "mgmt/rlm_domain.c"
           ]
+        },
+        {
+          "path": "patches/connectivity/wlan_drv_gen4m-builtin.patch",
+          "sha256": "2244c558ba60c42a836a6c37bdeae203d5d7cbdd210672bd3192373daadee942",
+          "files": [
+            "Kbuild"
+          ]
+        },
+        {
+          "path": "patches/connectivity/gen4m-builtin-regdom.patch",
+          "sha256": "d9c1e833b87235ac8d2cee139d361184617559edc7f2f1859052903c834d2233",
+          "files": [
+            "os/linux/gl_cfg80211.c"
+          ]
         }
       ]
     },
@@ -87,6 +128,13 @@
         {
           "path": "patches/connectivity/gps-modular-config.patch",
           "sha256": "bc233f68a2815c97da7a96cfc8e5c5862fcc9b70f20b14947fb3a75ad9fc0c2f",
+          "files": [
+            "Makefile"
+          ]
+        },
+        {
+          "path": "patches/connectivity/gps_drv-builtin.patch",
+          "sha256": "031fe7d634a67f2b15b04dcbe0c143de5b346ffd254b4579bad91fde27aac6ab",
           "files": [
             "Makefile"
           ]
