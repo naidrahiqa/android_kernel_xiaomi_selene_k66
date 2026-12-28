@@ -87,6 +87,14 @@ static u32 rpmb_gp_devid = MC_DEVICE_ID_DEFAULT;
 static struct dciMessage_t *rpmb_gp_dci;
 #endif
 
+/* Same geometry as drrpmb_Api.h; this driver also builds without Trustonic. */
+#ifndef MAX_RPMB_TRANSFER_BLK
+#define MAX_RPMB_TRANSFER_BLK (16U)
+#endif
+#ifndef MAX_RPMB_REQUEST_SIZE
+#define MAX_RPMB_REQUEST_SIZE (512U * MAX_RPMB_TRANSFER_BLK)
+#endif
+
 /* For nl socket */
 #ifdef __RPMB_KERNEL_NL_SUPPORT
 struct sock *rpmb_mtk_sock;
@@ -124,27 +132,6 @@ struct nl_rpmb_send_req {
 	(sizeof(struct nl_rpmb_send_req) - MAX_RPMB_REQUEST_SIZE - 512)
 
 static struct nl_rpmb_send_req nl_rpmb_req;
-#endif
-
-/*
- * Dummy definition for MAX_RPMB_TRANSFER_BLK.
- *
- * For UFS RPMB driver, MAX_RPMB_TRANSFER_BLK will be always
- * used however it will NOT be defined in projects w/o Security
- * OS. Thus we add a dummy definition here to avoid build errors.
- *
- * For eMMC RPMB driver, MAX_RPMB_TRANSFER_BLK will be used
- * only if RPMB_MULTI_BLOCK_ACCESS is defined. thus
- * build error will not happen on projects w/o Security OS.
- *
- * NOTE: This dummy definition shall be located after
- *       #include "drrpmb_Api.h" and
- *       #include "rpmb-mtk.h"
- *       since MAX_RPMB_TRANSFER_BLK will be defined in those
- *       header files if security OS is enabled.
- */
-#ifndef MAX_RPMB_TRANSFER_BLK
-#define MAX_RPMB_TRANSFER_BLK (1U)
 #endif
 
 #define RPMB_NAME "rpmb"
@@ -1857,6 +1844,7 @@ free:
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_TRUSTONIC_TEE_SUPPORT)
 static int rpmb_gp_execute_emmc(u32 cmdId)
 {
 	int ret;
@@ -1939,6 +1927,7 @@ static int rpmb_gp_execute_emmc(u32 cmdId)
 
 	return 0;
 }
+#endif /* CONFIG_TRUSTONIC_TEE_SUPPORT */
 
 int rpmb_req_get_wc_emmc(struct mmc_card *card, u8 *key, u32 *wc)
 {
@@ -2193,7 +2182,7 @@ int rpmb_req_ioctl_write_data_emmc(struct mmc_card *card,
 
 	for (iCnt = 0; iCnt < total_blkcnt; iCnt++) {
 
-		ret = rpmb_req_get_wc_emmc(card, param->key, &wc);
+		ret = rpmb_req_get_wc_emmc(card, param->keybytes, &wc);
 		if (ret)
 			break;
 
@@ -2221,9 +2210,9 @@ int rpmb_req_ioctl_write_data_emmc(struct mmc_card *card,
 			tran_size = left_size;
 
 		memcpy(rpmb_frame->data,
-			param->data + iCnt * RPMB_SZ_DATA, tran_size);
+			param->databytes + iCnt * RPMB_SZ_DATA, tran_size);
 
-		hmac_sha256(param->key, 32, rpmb_frame->data, 284,
+		hmac_sha256(param->keybytes, 32, rpmb_frame->data, 284,
 			rpmb_frame->mac);
 
 		ret = emmc_rpmb_req_handle(card, &rpmb_req);
@@ -2236,7 +2225,7 @@ int rpmb_req_ioctl_write_data_emmc(struct mmc_card *card,
 		/*
 		 * Authenticate response write data frame.
 		 */
-		hmac_sha256(param->key, 32, rpmb_frame->data, 284, hmac);
+		hmac_sha256(param->keybytes, 32, rpmb_frame->data, 284, hmac);
 
 		if (memcmp(hmac, rpmb_frame->mac, RPMB_SZ_MAC) != 0) {
 			MSG(ERR, "%s, hmac compare error!!!\n", __func__);
@@ -2465,7 +2454,7 @@ int rpmb_req_ioctl_read_data_emmc(struct mmc_card *card,
 		/*
 		 * Authenticate response read data frame.
 		 */
-		hmac_sha256(param->key, 32, rpmb_frame->data, 284, hmac);
+		hmac_sha256(param->keybytes, 32, rpmb_frame->data, 284, hmac);
 
 		if (memcmp(hmac, rpmb_frame->mac, RPMB_SZ_MAC) != 0) {
 			MSG(ERR, "%s, hmac compare error!!!\n", __func__);
@@ -2491,7 +2480,7 @@ int rpmb_req_ioctl_read_data_emmc(struct mmc_card *card,
 		else
 			tran_size = left_size;
 
-		memcpy(param->data + RPMB_SZ_DATA * iCnt,
+		memcpy(param->databytes + RPMB_SZ_DATA * iCnt,
 			rpmb_frame->data, tran_size);
 
 		left_size -= tran_size;
@@ -3206,7 +3195,7 @@ out:
 	return ret;
 }
 
-static int rpmb_create_netlink(void)
+static int __maybe_unused rpmb_create_netlink(void)
 {
 	int ret = 0;
 
