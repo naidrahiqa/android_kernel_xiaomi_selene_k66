@@ -5275,6 +5275,7 @@ transparent_hugepage=never";
 	pd_adapter: pd_adapter {
 		compatible = "mediatek,pd_adapter";
 		adapter_name = "pd_adapter";
+		nr-port = <1>;
 	};
 
 	extcon_usb: extcon_usb {
@@ -5299,6 +5300,7 @@ transparent_hugepage=never";
 
 	rt-pd-manager {
 		compatible = "mediatek,rt-pd-manager";
+		nr-port = <1>;
 	};
 
 	subpmic_pmu_eint: mt6370_pmu_eint {
@@ -6016,6 +6018,17 @@ transparent_hugepage=never";
 		safety_timer = <12>;
 		en_st;
 		en_wdt;
+	};
+
+	/*
+	 * The stock fragment@19 still adds smb1351-charger@55 at the same I2C
+	 * address. Keep that overlay node disabled so i2c7 does not try to
+	 * register two clients at 0x55; the Selene charger node above carries
+	 * the real properties.
+	 */
+	smb1351-charger@55 {
+		reg = <0x55>;
+		status = "disabled";
 	};
 
 	bq2589x_chg: bq2589x-charger@6A {
