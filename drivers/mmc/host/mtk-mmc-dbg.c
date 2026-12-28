@@ -1330,6 +1330,13 @@ void mmc_mtk_dbg_get_aee_buffer(unsigned long *vaddr, unsigned long *size)
 }
 EXPORT_SYMBOL_GPL(mmc_mtk_dbg_get_aee_buffer);
 
+/* Legacy entry point used by monitor_hang to embed MMC state in AEE DB. */
+void get_msdc_aee_buffer(unsigned long *vaddr, unsigned long *size)
+{
+	mmc_mtk_dbg_get_aee_buffer(vaddr, size);
+}
+EXPORT_SYMBOL_GPL(get_msdc_aee_buffer);
+
 static int __init mmc_mtk_dbg_init(void)
 {
 	dbg_host_cnt = 0;

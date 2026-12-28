@@ -63,7 +63,6 @@
 #ifdef CONFIG_MTK_HANG_DETECT_DB
 #define MAX_HANG_INFO_SIZE (4*1024*1024) /* 4M info */
 #define MAX_STRING_SIZE 256
-#define MEM_BUFFER_DEFAULT_SIZE (3*1024)
 #define MSDC_BUFFER_DEFAULT_SIZE (30*1024)
 static int MaxHangInfoSize = MAX_HANG_INFO_SIZE;
 #define MAX_WATCHDOG_BOOT_TIMES 25
@@ -831,28 +830,6 @@ static void dump_msdc_hang_info(void)
 			}
 			buffer_hang_info(buff_add, buff_size);
 		}
-	}
-}
-
-static void dump_mem_info(void)
-{
-	char *buff_add = NULL;
-	int buff_size = 0;
-
-	if (mlog_get_buffer) {
-		mlog_get_buffer(&buff_add, &buff_size);
-		if (buff_size <= 0 || !buff_add) {
-			pr_info("hang_detect: mlog_get_buffer size %d.\n",
-				buff_size);
-			return;
-		}
-
-		if (buff_size > MEM_BUFFER_DEFAULT_SIZE) {
-			buff_add = buff_add + buff_size - MEM_BUFFER_DEFAULT_SIZE;
-			buff_size = MEM_BUFFER_DEFAULT_SIZE;
-		}
-
-		buffer_hang_info(buff_add, buff_size);
 	}
 }
 #endif
@@ -1691,7 +1668,6 @@ static void show_status(int flag)
 #ifdef CONFIG_MTK_HANG_DETECT_DB
 #ifndef MODULE
 	if (Hang_first_done)	{ /* the last dump */
-		dump_mem_info();
 		dump_msdc_hang_info();
 	}
 #endif
