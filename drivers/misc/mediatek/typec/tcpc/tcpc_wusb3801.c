@@ -461,6 +461,47 @@ static struct tcpc_ops wusb3801_tcpc_ops = {
 	.deinit = wusb3801_tcpc_deinit,
 };
 
+static struct device_node *wusb3801_find_tcpc_node(void)
+{
+	struct device_node *np;
+
+	/* 4.19 mt6370_pd.dtsi exported type_c_port0; 6.6 selene keeps the
+	 * same tcpc description on the root rt1711_type_c_port0 node.
+	 */
+	np = of_find_node_by_name(NULL, "type_c_port0");
+	if (!np)
+		np = of_find_node_by_name(NULL, "rt1711_type_c_port0");
+	return np;
+}
+
+static int wusb3801_gpio_from_node(struct device_node *np, int *gpio)
+{
+	int ret;
+	u32 num;
+
+	if (!np)
+		return -ENODEV;
+
+	ret = of_get_named_gpio(np, "wusb3801,intr_gpio", 0);
+	if (ret < 0)
+		ret = of_get_named_gpio(np, "wusb3801,int-gpio", 0);
+	if (ret < 0)
+		ret = of_get_named_gpio(np, "mt6370pd,intr_gpio", 0);
+	if (ret < 0)
+		ret = of_get_named_gpio(np, "rt1711pd,intr_gpio", 0);
+	if (ret >= 0) {
+		*gpio = ret;
+		return 0;
+	}
+
+	if (!of_property_read_u32(np, "mt6370pd,intr_gpio_num", &num) ||
+	    !of_property_read_u32(np, "rt1711pd,intr_gpio_num", &num)) {
+		*gpio = num;
+		return 0;
+	}
+	return ret;
+}
+
 static int mt_parse_dt(struct wusb3801_chip *chip, struct device *dev)
 {
 	struct device_node *np = dev->of_node;
@@ -472,19 +513,14 @@ static int mt_parse_dt(struct wusb3801_chip *chip, struct device *dev)
 
 	pr_info("%s\n", __func__);
 
-	ret = of_get_named_gpio(np, "wusb3801,intr_gpio", 0);
-	if (ret < 0)
-		ret = of_get_named_gpio(np, "wusb3801,int-gpio", 0);
-	if (ret < 0)
-		ret = of_get_named_gpio(np, "mt6370pd,intr_gpio", 0);
-
+	ret = wusb3801_gpio_from_node(np, &chip->irq_gpio);
 	if (ret < 0) {
-		port_np = of_find_node_by_name(NULL, "type_c_port0");
+		port_np = wusb3801_find_tcpc_node();
 		if (!port_np) {
 			pr_err("%s find node type_c_port0 fail\n", __func__);
 			return -ENODEV;
 		}
-		ret = of_get_named_gpio(port_np, "mt6370pd,intr_gpio", 0);
+		ret = wusb3801_gpio_from_node(port_np, &chip->irq_gpio);
 		of_node_put(port_np);
 		if (ret < 0) {
 			pr_err("%s no intr_gpio info\n", __func__);
@@ -492,7 +528,6 @@ static int mt_parse_dt(struct wusb3801_chip *chip, struct device *dev)
 		}
 	}
 
-	chip->irq_gpio = ret;
 	return 0;
 }
 
@@ -556,7 +591,7 @@ static int wusb3801_tcpcdev_init(struct wusb3801_chip *chip, struct device *dev)
 	u32 val, len;
 	const char *name = "type_c_port0";
 
-	port_np = of_find_node_by_name(NULL, "type_c_port0");
+	port_np = wusb3801_find_tcpc_node();
 	np = port_np ? port_np : dev->of_node;
 	if (!np) {
 		pr_err("%s find node type_c_port0 fail\n", __func__);
@@ -569,7 +604,10 @@ static int wusb3801_tcpcdev_init(struct wusb3801_chip *chip, struct device *dev)
 		return -ENOMEM;
 	}
 
-	if (of_property_read_u32(np, "mt-tcpc,role_def", &val) >= 0) {
+	if (of_property_read_u32(np, "mt-tcpc,role_def", &val) >= 0 ||
+	    of_property_read_u32(np, "mt-tcpc,role-def", &val) >= 0 ||
+	    of_property_read_u32(np, "rt-tcpc,role_def", &val) >= 0 ||
+	    of_property_read_u32(np, "rt-tcpc,role-def", &val) >= 0) {
 		if (val >= TYPEC_ROLE_NR)
 			desc->role_def = TYPEC_ROLE_DRP;
 		else
@@ -579,7 +617,10 @@ static int wusb3801_tcpcdev_init(struct wusb3801_chip *chip, struct device *dev)
 		desc->role_def = TYPEC_ROLE_DRP;
 	}
 
-	if (of_property_read_u32(np, "mt-tcpc,rp_level", &val) >= 0) {
+	if (of_property_read_u32(np, "mt-tcpc,rp_level", &val) >= 0 ||
+	    of_property_read_u32(np, "mt-tcpc,rp-level", &val) >= 0 ||
+	    of_property_read_u32(np, "rt-tcpc,rp_level", &val) >= 0 ||
+	    of_property_read_u32(np, "rt-tcpc,rp-level", &val) >= 0) {
 		switch (val) {
 		case 0: /* RP Default */
 			desc->rp_lvl = TYPEC_CC_RP_DFT;
@@ -596,7 +637,8 @@ static int wusb3801_tcpcdev_init(struct wusb3801_chip *chip, struct device *dev)
 	}
 	desc->rp_lvl = TYPEC_CC_RP_1_5;
 
-	of_property_read_string(np, "mt-tcpc,name", &name);
+	if (of_property_read_string(np, "mt-tcpc,name", &name) < 0)
+		of_property_read_string(np, "rt-tcpc,name", &name);
 	of_node_put(port_np);
 
 	len = strlen(name);
