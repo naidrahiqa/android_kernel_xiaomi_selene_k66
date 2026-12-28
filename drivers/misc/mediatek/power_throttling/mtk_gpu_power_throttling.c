@@ -11,7 +11,12 @@
 #include "mtk_bp_thl.h"
 #include "../../../gpu/mediatek/gpufreq/v2/include/gpufreq_v2.h"
 
+/* Only one linked image may define a tracepoint; keep a private copy for a
+ * modular driver and let the built-in low-battery driver own them.
+ */
+#if !IS_BUILTIN(CONFIG_MTK_GPU_POWER_THROTTLING)
 #define CREATE_TRACE_POINTS
+#endif
 #include "mtk_low_battery_throttling_trace.h"
 
 #define GPU_LIMIT_FREQ 981000

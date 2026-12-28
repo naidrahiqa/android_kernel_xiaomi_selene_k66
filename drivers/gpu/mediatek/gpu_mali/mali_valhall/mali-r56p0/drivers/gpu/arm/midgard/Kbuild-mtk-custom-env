@@ -3,7 +3,7 @@ $(info mali MTK environment, building r56p0 DDK)
 MTK_TOP = $(DEVICE_MODULES_PATH)/drivers/misc/mediatek/
 
 # build support for a ARM Mali Midgard GPU
-CONFIG_MALI_MIDGARD := m
+CONFIG_MALI_MIDGARD := $(CONFIG_MTK_GPU_SUPPORT)
 CONFIG_MALI_REAL_HW := y
 ccflags-y += -DCONFIG_MALI_REAL_HW=1
 

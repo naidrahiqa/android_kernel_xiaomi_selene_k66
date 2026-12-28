@@ -47,7 +47,9 @@ obj-$(CONFIG_MTK_LEGACY_THERMAL) += thermal_monitor.o
 
 thermal_monitor-y += common/mtk_thermal_platform.o
 thermal_monitor-y += common/ap_thermal_limit.o
-ifeq ($(strip $(CONFIG_MTK_GPU_SUPPORT)),)
+ifneq ($(filter y,$(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN)),)
+thermal_monitor-y += common/mtk_thermal_boot_stubs.o
+else ifeq ($(strip $(CONFIG_MTK_GPU_SUPPORT)),)
 thermal_monitor-y += common/mtk_thermal_boot_stubs.o
 endif
 thermal_monitor-y += common/mtk_thermal_timer.o
