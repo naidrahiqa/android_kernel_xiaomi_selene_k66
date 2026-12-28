@@ -21,6 +21,11 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/mfd/mt6397",
     "drivers/soc/mediatek/mtk-pmic-wrap",
     "drivers/soc/mediatek/mtk-scpsys-mt6768",
+    "drivers/soc/mediatek/mtk-dvfsrc",
+    "drivers/soc/mediatek/mtk-dvfsrc-start",
+    "drivers/regulator/mtk-dvfsrc-regulator",
+    "drivers/interconnect/mediatek/mtk-emi",
+    "drivers/interconnect/mediatek/mtk-emibus-icc",
     "drivers/mmc/host/mtk-mmc",
     "drivers/mmc/host/cqhci",
     "drivers/iommu/mtk_iommu",
@@ -74,6 +79,8 @@ REQUIRED_KERNEL_SYMBOLS = [
     "mtk_charger_probe",
     "mt6358_gauge_probe",
     "selene_reverse_probe",
+    "mtk_dvfsrc_send_request",
+    "dvfsrc_get_required_opp_peak_bw_legacy",
 ]
 DEVICE_PREFIX = "kernel_device_modules-6.6/"
 # gzvm.ko must not reach the monolithic package: its probe issues an HVC that
