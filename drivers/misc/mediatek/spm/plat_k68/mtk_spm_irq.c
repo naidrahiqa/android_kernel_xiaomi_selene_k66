@@ -17,6 +17,7 @@
 #include <linux/of_irq.h>
 #include <linux/of_address.h>
 #include <linux/arm-smccc.h>
+#include <linux/ratelimit.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
 
 #include "mtk_spm.h"
@@ -159,6 +160,14 @@ static struct notifier_block mtk_spm_cpu_pm_notifier_block = {
 
 static unsigned int spm_irq_0;
 
+/*
+ * Both SMCs run on every deep-idle entry. When the ATF lacks the service
+ * they fail every time and flood the log, so print at most once a minute;
+ * __ratelimit() reports the suppressed count.
+ */
+static DEFINE_RATELIMIT_STATE(spm_irq_backup_rs, 60 * HZ, 1);
+static DEFINE_RATELIMIT_STATE(spm_irq_restore_rs, 60 * HZ, 1);
+
 void mtk_spm_irq_backup(void)
 {
 	struct arm_smccc_res smc_res;
@@ -166,7 +175,7 @@ void mtk_spm_irq_backup(void)
 	spm_in_idle = true;
 	arm_smccc_smc(MTK_SIP_MTK_LPM_CONTROL, MTK_SPM_IRQ_SMC_BACKUP,
 		0, 0, 0, 0, 0, 0, &smc_res);
-	if (smc_res.a0)
+	if (smc_res.a0 && __ratelimit(&spm_irq_backup_rs))
 		pr_info("[SPM] fail to backup irqs, ret=0x%lx\n", smc_res.a0);
 }
 
@@ -176,7 +185,7 @@ void mtk_spm_irq_restore(void)
 
 	arm_smccc_smc(MTK_SIP_MTK_LPM_CONTROL, MTK_SPM_IRQ_SMC_RESTORE,
 		0, 0, 0, 0, 0, 0, &smc_res);
-	if (smc_res.a0)
+	if (smc_res.a0 && __ratelimit(&spm_irq_restore_rs))
 		pr_info("[SPM] fail to restore cirq, ret=0x%lx\n", smc_res.a0);
 	spm_in_idle = false;
 }

@@ -7,6 +7,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/spinlock.h>
+#include <linux/ratelimit.h>
 #include "mtk_spm_internal.h"
 #include "mt-plat/mtk_ccci_common.h" /* exec_ccci_kern_func_by_md_id */
 //#include <mt-plat/mtk_wd_api.h> /* ap wdt related definitons */
@@ -176,9 +177,14 @@ int mtk_idle_trigger_wfi(int idle_type, unsigned int idle_flag, int cpu)
 
 	print_ftrace_tag(idle_type, cpu, 0);
 
-	if (spm_dormant_sta < 0)
-		printk_deferred("[name:spm&]mtk_enter_idle_state(%d) ret %d\n",
-			cpuidle_mode[idle_type], spm_dormant_sta);
+	if (spm_dormant_sta < 0) {
+		/* fails on every entry when the ATF lacks the service: once a minute */
+		static DEFINE_RATELIMIT_STATE(spm_idle_rs, 60 * HZ, 1);
+
+		if (__ratelimit(&spm_idle_rs))
+			printk_deferred("[name:spm&]mtk_enter_idle_state(%d) ret %d\n",
+				cpuidle_mode[idle_type], spm_dormant_sta);
+	}
 
 	return spm_dormant_sta;
 }
