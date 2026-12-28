@@ -8,6 +8,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/regulator/consumer.h>
 #include <media/rc-core.h>
@@ -28,6 +29,9 @@ struct mtk_pwm_ir {
 	unsigned int duty_cycle;
 	unsigned int cycle;
 	struct platform_device *pdev;
+	struct pinctrl *pinctrl;
+	struct pinctrl_state *pins_idle;	/* GPIO, output low */
+	struct pinctrl_state *pins_tx;		/* PWM function */
 };
 
 static struct pwm_spec_config irtx_pwm_config = {
@@ -167,16 +171,22 @@ static int mtk_pwm_ir_tx(struct rc_dev *rcdev, unsigned int *txbuf,
 		}
 	}
 
+	/* the LED pin only carries the PWM while in its tx state */
+	if (pwm_ir->pins_tx)
+		pinctrl_select_state(pwm_ir->pinctrl, pwm_ir->pins_tx);
+
 	ret = pwm_set_spec_config(&irtx_pwm_config);
 	if (ret < 0) {
 		pr_err("pwm_set_spec_config fail, ret: %d\n", ret);
-		goto exit_free;
+		goto exit_idle;
 	}
 
 	usleep_range(total_time, total_time + 100);
 
 	pr_info("[IRTX] done, clean up\n");
 	mt_pwm_disable(irtx_pwm_config.pwm_no, irtx_pwm_config.pmic_pad);
+	if (pwm_ir->pins_idle)
+		pinctrl_select_state(pwm_ir->pinctrl, pwm_ir->pins_idle);
 
 	if (pwm_ir->regulator != NULL) {
 		if (regulator_enabled && regulator_is_enabled(pwm_ir->regulator)) {
@@ -189,7 +199,13 @@ static int mtk_pwm_ir_tx(struct rc_dev *rcdev, unsigned int *txbuf,
 		}
 	}
 	ret = count;
+	goto exit_free;
 
+exit_idle:
+	if (pwm_ir->pins_idle)
+		pinctrl_select_state(pwm_ir->pinctrl, pwm_ir->pins_idle);
+	if (regulator_enabled)
+		regulator_disable(pwm_ir->regulator);
 exit_free:
 	dma_free_coherent(&pwm_ir->pdev->dev, buf_size, wave_vir, wave_phy);
 	return ret;
@@ -226,14 +242,41 @@ static int mtk_pwm_ir_probe(struct platform_device *pdev)
 	int rc;
 	const char *pwm_str = NULL;
 
-	pwm_ir = devm_kmalloc(&pdev->dev, sizeof(*pwm_ir), GFP_KERNEL);
+	pwm_ir = devm_kzalloc(&pdev->dev, sizeof(*pwm_ir), GFP_KERNEL);
 	if (!pwm_ir)
 		return -ENOMEM;
 
-	of_property_read_u32(pdev->dev.of_node, "pwm-ch",
-		&pwm_ir->pwm_ch);
-	of_property_read_u32(pdev->dev.of_node, "pwm-data-invert",
-		&pwm_ir->pwm_data_invert);
+	/* lirc users only set the carrier: start from a usable waveform */
+	pwm_ir->carrier = 38000;
+	pwm_ir->cycle = 3;
+	pwm_ir->duty_cycle = 1;
+
+	/* older device trees spell the properties with underscores */
+	if (of_property_read_u32(pdev->dev.of_node, "pwm-ch", &pwm_ir->pwm_ch))
+		of_property_read_u32(pdev->dev.of_node, "pwm_ch", &pwm_ir->pwm_ch);
+	if (of_property_read_u32(pdev->dev.of_node, "pwm-data-invert",
+				 &pwm_ir->pwm_data_invert))
+		of_property_read_u32(pdev->dev.of_node, "pwm_data_invert",
+				     &pwm_ir->pwm_data_invert);
+
+	/* wave buffer for the PWM memory mode, which takes 32-bit addresses */
+	rc = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32));
+	if (rc)
+		return rc;
+
+	pwm_ir->pinctrl = devm_pinctrl_get(&pdev->dev);
+	if (!IS_ERR(pwm_ir->pinctrl)) {
+		pwm_ir->pins_idle = pinctrl_lookup_state(pwm_ir->pinctrl,
+							 "irtx_gpio_led_default");
+		pwm_ir->pins_tx = pinctrl_lookup_state(pwm_ir->pinctrl,
+						       "irtx_gpio_led_set");
+		if (IS_ERR(pwm_ir->pins_idle) || IS_ERR(pwm_ir->pins_tx)) {
+			pwm_ir->pins_idle = NULL;
+			pwm_ir->pins_tx = NULL;
+		} else {
+			pinctrl_select_state(pwm_ir->pinctrl, pwm_ir->pins_idle);
+		}
+	}
 	if (of_property_read_string(pdev->dev.of_node, "pwm-supply",
 		&pwm_str)) {
 		pr_info("Could not get pwm-supply property form dts");
