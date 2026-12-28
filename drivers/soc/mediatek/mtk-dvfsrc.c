@@ -1717,7 +1717,7 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 	struct arm_smccc_res ares;
 	struct resource *res;
 	struct mtk_dvfsrc *dvfsrc;
-	int ret;
+	int irq, ret;
 #ifdef DVFSRC_PROPERTY_ENABLE
 	u32 is_bringup = 0;
 	u32 dvfsrc_flag = 0;
@@ -1789,10 +1789,14 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 	if (dvfsrc->dvd->num_domains)
 		pstate_notifier_register(dvfsrc);
 
-	ret = devm_request_threaded_irq(dvfsrc->dev, platform_get_irq(pdev, 0),
-					NULL, mtk_dvfsrc_irq_handler_thread,
-					IRQF_ONESHOT | IRQF_TRIGGER_NONE,
-					"dvfsrc", dvfsrc);
+	irq = platform_get_irq_optional(pdev, 0);
+	if (irq > 0)
+		ret = devm_request_threaded_irq(dvfsrc->dev, irq,
+						NULL, mtk_dvfsrc_irq_handler_thread,
+						IRQF_ONESHOT | IRQF_TRIGGER_NONE,
+						"dvfsrc", dvfsrc);
+	else
+		ret = irq;
 	if (!ret) {
 		dvfsrc->irq_counter = 0;
 		dvfsrc_write(dvfsrc, DVFSRC_INT_EN, dvfsrc_read(dvfsrc, DVFSRC_INT_EN) | 0x2);
