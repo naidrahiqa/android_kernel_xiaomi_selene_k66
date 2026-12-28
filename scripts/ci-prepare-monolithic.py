@@ -38,6 +38,10 @@ HOOK_MARKER = "DEVICE_MODULES_REL_DIR ?= kernel_device_modules-6.6"
 SYMLINK_NAME = "kernel_device_modules-6.6"
 SYMLINK_TARGET = "../kernel_device_modules-6.6"
 LOCK = Path(__file__).with_name("ci-inputs.json")
+BASE_PATCH_DIR = Path(__file__).resolve().parent / "patches" / "base"
+BASE_PATCHES = (
+    "0001-selinux-memfd-class.patch",
+)
 
 
 def output(*args, cwd=None):
@@ -55,6 +59,30 @@ def write_hook(text):
     return text.replace(ANCHOR, "endif # KBUILD_EXTMOD\n\n" + HOOK + "\nifndef KBUILD_MIXED_TREE\n")
 
 
+def apply_patch(base, patch_path):
+    """Apply one patch to the base tree, tolerating an already-applied tree."""
+    patch_path = Path(patch_path)
+    if subprocess.run(
+        ["git", "-C", str(base), "apply", "--reverse", "--check", str(patch_path)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0:
+        return False
+    subprocess.run(
+        ["git", "-C", str(base), "apply", "--check", str(patch_path)],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(base), "apply", str(patch_path)],
+        check=True,
+    )
+    return True
+
+
+def apply_base_patches(base):
+    for name in BASE_PATCHES:
+        apply_patch(base, BASE_PATCH_DIR / name)
+
+
 def prepare(workspace, expected_commit=None):
     workspace = Path(workspace).resolve()
     base = workspace / "kernel-6.6"
@@ -69,6 +97,7 @@ def prepare(workspace, expected_commit=None):
     if expected_commit and actual != expected_commit:
         raise ValueError(f"Base commit mismatch: expected {expected_commit}, got {actual}")
 
+    apply_base_patches(base)
     original = makefile.read_text()
     patched = write_hook(original)
     if patched != original:

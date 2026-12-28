@@ -1,0 +1,301 @@
+diff --git a/include/linux/memfd.h b/include/linux/memfd.h
+index 40cc726..aa0c1a0 100644
+--- a/include/linux/memfd.h
++++ b/include/linux/memfd.h
+@@ -4,6 +4,8 @@
+ 
+ #include <linux/file.h>
+ 
++#define MEMFD_ANON_NAME "[memfd]"
++
+ #ifdef CONFIG_MEMFD_CREATE
+ extern long memfd_fcntl(struct file *file, unsigned int cmd, unsigned int arg);
+ unsigned int *memfd_file_seals_ptr(struct file *file);
+diff --git a/mm/memfd.c b/mm/memfd.c
+index aec94bf..bf7bb5e 100644
+--- a/mm/memfd.c
++++ b/mm/memfd.c
+@@ -297,9 +297,12 @@ SYSCALL_DEFINE2(memfd_create,
+ {
+ 	unsigned int *file_seals;
+ 	struct file *file;
++	struct inode *inode;
+ 	int fd, error;
+ 	char *name;
+ 	long len;
++	const struct qstr anon_name = QSTR_INIT(MEMFD_ANON_NAME,
++						sizeof(MEMFD_ANON_NAME) - 1);
+ 
+ 	if (!(flags & MFD_HUGETLB)) {
+ 		if (flags & ~(unsigned int)MFD_ALL_FLAGS)
+@@ -359,12 +362,16 @@ SYSCALL_DEFINE2(memfd_create,
+ 		error = PTR_ERR(file);
+ 		goto err_fd;
+ 	}
++
++	inode = file_inode(file);
++	error = security_inode_init_security_anon(inode, &anon_name, NULL);
++	if (error)
++		goto err_file;
++
+ 	file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
+ 	file->f_flags |= O_LARGEFILE;
+ 
+ 	if (flags & MFD_NOEXEC_SEAL) {
+-		struct inode *inode = file_inode(file);
+-
+ 		inode->i_mode &= ~0111;
+ 		file_seals = memfd_file_seals_ptr(file);
+ 		if (file_seals) {
+@@ -382,6 +389,8 @@ SYSCALL_DEFINE2(memfd_create,
+ 	kfree(name);
+ 	return fd;
+ 
++err_file:
++	fput(file);
+ err_fd:
+ 	put_unused_fd(fd);
+ err_name:
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index 3f4c1bf..fd8f977 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -92,6 +92,7 @@
+ #include <linux/fsnotify.h>
+ #include <linux/fanotify.h>
+ #include <linux/io_uring.h>
++#include <linux/memfd.h>
+ 
+ #include "avc.h"
+ #include "objsec.h"
+@@ -108,6 +109,12 @@
+ 
+ struct selinux_state selinux_state;
+ 
++/*
++ * ANDROID: selinux_state is part of the KMI, so keep the memfd_class
++ * policy capability outside of it.
++ */
++bool selinux_memfd_class_policycap;
++
+ /* SECMARK reference count */
+ static atomic_t selinux_secmark_refcount = ATOMIC_INIT(0);
+ 
+@@ -2333,6 +2340,10 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
+ 	new_tsec = selinux_cred(bprm->cred);
+ 	isec = inode_security(inode);
+ 
++	if (WARN_ON(isec->sclass != SECCLASS_FILE &&
++		    isec->sclass != SECCLASS_MEMFD_FILE))
++		return -EACCES;
++
+ 	/* Default to the current task SID. */
+ 	new_tsec->sid = old_tsec->sid;
+ 	new_tsec->osid = old_tsec->sid;
+@@ -2372,8 +2383,8 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
+ 	ad.u.file = bprm->file;
+ 
+ 	if (new_tsec->sid == old_tsec->sid) {
+-		rc = avc_has_perm(old_tsec->sid, isec->sid,
+-				  SECCLASS_FILE, FILE__EXECUTE_NO_TRANS, &ad);
++		rc = avc_has_perm(old_tsec->sid, isec->sid, isec->sclass,
++				  FILE__EXECUTE_NO_TRANS, &ad);
+ 		if (rc)
+ 			return rc;
+ 	} else {
+@@ -2383,8 +2394,8 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
+ 		if (rc)
+ 			return rc;
+ 
+-		rc = avc_has_perm(new_tsec->sid, isec->sid,
+-				  SECCLASS_FILE, FILE__ENTRYPOINT, &ad);
++		rc = avc_has_perm(new_tsec->sid, isec->sid, isec->sclass,
++				  FILE__ENTRYPOINT, &ad);
+ 		if (rc)
+ 			return rc;
+ 
+@@ -2981,10 +2992,18 @@ static int selinux_inode_init_security_anon(struct inode *inode,
+ 	struct common_audit_data ad;
+ 	struct inode_security_struct *isec;
+ 	int rc;
++	bool is_memfd = false;
+ 
+ 	if (unlikely(!selinux_initialized()))
+ 		return 0;
+ 
++	if (name != NULL && name->name != NULL &&
++	    !strcmp(name->name, MEMFD_ANON_NAME)) {
++		if (!selinux_policycap_memfd_class())
++			return 0;
++		is_memfd = true;
++	}
++
+ 	isec = selinux_inode(inode);
+ 
+ 	/*
+@@ -3004,7 +3023,10 @@ static int selinux_inode_init_security_anon(struct inode *inode,
+ 		isec->sclass = context_isec->sclass;
+ 		isec->sid = context_isec->sid;
+ 	} else {
+-		isec->sclass = SECCLASS_ANON_INODE;
++		if (is_memfd)
++			isec->sclass = SECCLASS_MEMFD_FILE;
++		else
++			isec->sclass = SECCLASS_ANON_INODE;
+ 		rc = security_transition_sid(
+ 			tsec->sid, tsec->sid,
+ 			isec->sclass, name, &isec->sid);
+diff --git a/security/selinux/ima.c b/security/selinux/ima.c
+index aa34da9..fef3d2f 100644
+--- a/security/selinux/ima.c
++++ b/security/selinux/ima.c
+@@ -29,6 +29,7 @@ static char *selinux_ima_collect_state(void)
+ 	len = strlen(on);
+ 	for (i = 0; i < __POLICYDB_CAP_MAX; i++)
+ 		buf_len += strlen(selinux_policycap_names[i]) + len;
++	buf_len += strlen("memfd_class") + len;
+ 
+ 	buf = kzalloc(buf_len, GFP_KERNEL);
+ 	if (!buf)
+@@ -61,6 +62,16 @@ static char *selinux_ima_collect_state(void)
+ 		WARN_ON(rc >= buf_len);
+ 	}
+ 
++	/*
++	 * ANDROID: memfd_class is handled separately from the rest of the
++	 * policycaps to preserve the KMI.
++	 */
++	rc = strlcat(buf, "memfd_class", buf_len);
++	WARN_ON(rc >= buf_len);
++
++	rc = strlcat(buf, selinux_memfd_class_policycap ? on : off, buf_len);
++	WARN_ON(rc >= buf_len);
++
+ 	return buf;
+ }
+ 
+diff --git a/security/selinux/include/classmap.h b/security/selinux/include/classmap.h
+index d743c30..6143464 100644
+--- a/security/selinux/include/classmap.h
++++ b/security/selinux/include/classmap.h
+@@ -257,6 +257,8 @@ const struct security_class_mapping secclass_map[] = {
+ 	  { "override_creds", "sqpoll", "cmd", NULL } },
+ 	{ "user_namespace",
+ 	  { "create", NULL } },
++	{ "memfd_file",
++	  { COMMON_FILE_PERMS, "execute_no_trans", "entrypoint", NULL } },
+ 	{ NULL }
+   };
+ 
+diff --git a/security/selinux/include/policycap.h b/security/selinux/include/policycap.h
+index f35d345..9b127d5 100644
+--- a/security/selinux/include/policycap.h
++++ b/security/selinux/include/policycap.h
+@@ -16,6 +16,13 @@ enum {
+ };
+ #define POLICYDB_CAP_MAX (__POLICYDB_CAP_MAX - 1)
+ 
++/*
++ * ANDROID: Define this outside of the enum to preserve the KMI.
++ *
++ * This value must match what userspace expects the capability number to be.
++ */
++#define POLICYDB_CAP_MEMFD_CLASS 13
++
+ extern const char *const selinux_policycap_names[__POLICYDB_CAP_MAX];
+ 
+ #endif /* _SELINUX_POLICYCAP_H_ */
+diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h
+index 3349fe8..770f511 100644
+--- a/security/selinux/include/security.h
++++ b/security/selinux/include/security.h
+@@ -105,6 +105,8 @@ struct selinux_state {
+ 	struct mutex policy_mutex;
+ } __randomize_layout;
+ 
++extern bool selinux_memfd_class_policycap;
++
+ void selinux_avc_init(void);
+ 
+ extern struct selinux_state selinux_state;
+@@ -191,6 +193,11 @@ static inline bool selinux_policycap_ioctl_skip_cloexec(void)
+ 		selinux_state.policycap[POLICYDB_CAP_IOCTL_SKIP_CLOEXEC]);
+ }
+ 
++static inline bool selinux_policycap_memfd_class(void)
++{
++	return READ_ONCE(selinux_memfd_class_policycap);
++}
++
+ static inline bool selinux_android_nlroute_getlink(void)
+ {
+ 	struct selinux_state *state = &selinux_state;
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index b8c2634..38c3bca 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -1883,6 +1883,28 @@ out:
+ 	return rc;
+ }
+ 
++static int sel_make_memfd_policycap(struct selinux_fs_info *fsi)
++{
++	struct dentry *dentry;
++	struct inode *inode;
++
++	dentry = d_alloc_name(fsi->policycap_dir, "memfd_class");
++	if (dentry == NULL)
++		return -ENOMEM;
++
++	inode = sel_make_inode(fsi->sb, S_IFREG | 0444);
++	if (inode == NULL) {
++		dput(dentry);
++		return -ENOMEM;
++	}
++
++	inode->i_fop = &sel_policycap_ops;
++	inode->i_ino = POLICYDB_CAP_MEMFD_CLASS | SEL_POLICYCAP_INO_OFFSET;
++	d_add(dentry, inode);
++
++	return 0;
++}
++
+ static int sel_make_policycap(struct selinux_fs_info *fsi)
+ {
+ 	unsigned int iter;
+@@ -1910,7 +1932,8 @@ static int sel_make_policycap(struct selinux_fs_info *fsi)
+ 		d_add(dentry, inode);
+ 	}
+ 
+-	return 0;
++	/* ANDROID: Handle memfd_class separately to preserve the KMI. */
++	return sel_make_memfd_policycap(fsi);
+ }
+ 
+ static struct dentry *sel_make_dir(struct dentry *dir, const char *name,
+diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+index e5d1431..ff83fb8 100644
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -2118,13 +2118,20 @@ static void security_load_policycaps(struct selinux_policy *policy)
+ 		WRITE_ONCE(selinux_state.policycap[i],
+ 			ebitmap_get_bit(&p->policycaps, i));
+ 
++	WRITE_ONCE(selinux_memfd_class_policycap,
++		   ebitmap_get_bit(&p->policycaps, POLICYDB_CAP_MEMFD_CLASS));
++
+ 	for (i = 0; i < ARRAY_SIZE(selinux_policycap_names); i++)
+ 		pr_info("SELinux:  policy capability %s=%d\n",
+ 			selinux_policycap_names[i],
+ 			ebitmap_get_bit(&p->policycaps, i));
+ 
++	pr_info("SELinux:  policy capability memfd_class=%d\n",
++		ebitmap_get_bit(&p->policycaps, POLICYDB_CAP_MEMFD_CLASS));
++
+ 	ebitmap_for_each_positive_bit(&p->policycaps, node, i) {
+-		if (i >= ARRAY_SIZE(selinux_policycap_names))
++		if (i >= ARRAY_SIZE(selinux_policycap_names) &&
++		    i != POLICYDB_CAP_MEMFD_CLASS)
+ 			pr_info("SELinux:  unknown policy capability %u\n",
+ 				i);
+ 	}

@@ -78,7 +78,8 @@ class BasePrepareTest(unittest.TestCase):
             commit = subprocess.check_output(
                 ["git", "-C", str(base), "rev-parse", "HEAD"], text=True
             ).strip()
-            PREPARE.prepare(workspace, commit)
+            with patch.object(PREPARE, "apply_base_patches"):
+                PREPARE.prepare(workspace, commit)
             link = base / "kernel_device_modules-6.6"
             self.assertTrue(link.is_symlink())
             self.assertEqual(link.readlink(), Path("../kernel_device_modules-6.6"))
@@ -88,9 +89,38 @@ class BasePrepareTest(unittest.TestCase):
             self.assertIn(PREPARE.HOOK_MARKER, diff)
             self.assertIn("new file mode 120000", diff)
             self.assertIn("kernel_device_modules-6.6", diff)
-            PREPARE.prepare(workspace, commit)
+            with patch.object(PREPARE, "apply_base_patches"):
+                PREPARE.prepare(workspace, commit)
             with self.assertRaisesRegex(ValueError, "Base commit mismatch"):
                 PREPARE.prepare(workspace, "0" * 40)
+
+    @unittest.skipUnless(shutil.which("git"), "requires git")
+    def test_apply_base_patch_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            base = workspace / "base"
+            base.mkdir()
+            (base / "sample.txt").write_text("before\n")
+            subprocess.run(["git", "-C", str(base), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(base), "add", "sample.txt"], check=True)
+            subprocess.run(
+                ["git", "-C", str(base), "-c", "user.name=test", "-c", "user.email=test@example.com",
+                 "commit", "-q", "-m", "fixture"],
+                check=True,
+            )
+            patch_file = workspace / "change.patch"
+            patch_file.write_text(
+                "diff --git a/sample.txt b/sample.txt\n"
+                "--- a/sample.txt\n"
+                "+++ b/sample.txt\n"
+                "@@ -1 +1 @@\n"
+                "-before\n"
+                "+after\n"
+            )
+            self.assertTrue(PREPARE.apply_patch(base, patch_file))
+            self.assertEqual((base / "sample.txt").read_text(), "after\n")
+            self.assertFalse(PREPARE.apply_patch(base, patch_file))
+            self.assertEqual((base / "sample.txt").read_text(), "after\n")
 
 
 class MonolithicConfigTest(unittest.TestCase):
