@@ -309,6 +309,33 @@ BASE_REQUIRED = {
     "CONFIG_PSTORE_CONSOLE": "y",
     "CONFIG_PSTORE_RAM": "y",
     "CONFIG_LOG_BUF_SHIFT": "21",
+
+    # Base-tree drivers used by the moduleless Selene custom vendor
+    "CONFIG_ZSMALLOC": "y",
+    "CONFIG_ZRAM": "y",
+    "CONFIG_ZRAM_WRITEBACK": "y",
+    "CONFIG_NFC": "y",
+    "CONFIG_BT": "y",
+    "CONFIG_MII": "y",
+    "CONFIG_PPP": "y",
+    "CONFIG_PPP_BSDCOMP": "y",
+    "CONFIG_PPP_DEFLATE": "y",
+    "CONFIG_PPP_MPPE": "y",
+    "CONFIG_PPTP": "y",
+    "CONFIG_PPPOL2TP": "y",
+    "CONFIG_L2TP": "y",
+    "CONFIG_SLHC": "y",
+    "CONFIG_USB_NET_DRIVERS": "y",
+    "CONFIG_USB_USBNET": "y",
+    "CONFIG_USB_NET_AX8817X": "y",
+    "CONFIG_USB_NET_AX88179_178A": "y",
+    "CONFIG_USB_NET_CDCETHER": "y",
+    "CONFIG_USB_NET_CDC_NCM": "y",
+    "CONFIG_CRYPTO_LIB_ARC4": "y",
+    "CONFIG_IIO_KFIFO_BUF": "y",
+    "CONFIG_IIO_TRIGGERED_BUFFER": "y",
+    "CONFIG_REBOOT_MODE": "y",
+    "CONFIG_SYSCON_REBOOT_MODE": "y",
 }
 
 # Subsystems deliberately deferred from the first boot-critical monolithic cut,
@@ -390,6 +417,15 @@ def validate(actual, device_syms):
             "Device-module symbols must be built-in or disabled in the monolithic profile; "
             f"still =m: {device_modules}"
         )
+    loadable_modules = sorted(
+        key for key, value in actual.items()
+        if key.startswith("CONFIG_") and value == "m"
+    )
+    if loadable_modules:
+        errors.append(
+            "Full monolithic profile must not emit loadable modules; "
+            f"still =m: {loadable_modules}"
+        )
     enabled_deferred = [
         key for key in DEFERRED_OFF if actual.get(key, "n") in ("y", "m")
     ]
@@ -415,13 +451,16 @@ def validate(actual, device_syms):
     )
     return {
         "profile": "monolithic",
-        "delivery": "boot-critical device drivers built into Image; base-tree =m modules only in gki_modules",
+        "delivery": "all required base-tree and device drivers built into Image; no loadable .ko",
         "validated_effective_config": {key: actual.get(key, "n") for key in required},
         "device_module_summary": {
             "defined_symbols": len(device_syms),
             "builtin": len(device_builtins),
             "disabled": device_disabled,
             "module": 0,
+        },
+        "base_module_summary": {
+            "loadable": 0,
         },
         "deferred_disabled": DEFERRED_OFF,
     }

@@ -330,8 +330,6 @@ def index_modules(root):
             raise ValueError(f"Normalized module-name collision: {internal_names[name]} and {path}")
         modules[path.name] = path
         internal_names[name] = path
-    if not modules:
-        raise ValueError(f"No modules in {root}")
     return modules
 
 
@@ -415,6 +413,13 @@ def verify_monolithic_build(out, repo=None):
     )
     if device_kos:
         raise ValueError(f"Monolithic build emitted device .ko files: {device_kos}")
+    base_kos = sorted(
+        str(path.relative_to(out))
+        for path in out.rglob("*.ko")
+        if DEVICE_PREFIX not in str(path.relative_to(out))
+    )
+    if base_kos:
+        raise ValueError(f"Full monolithic build emitted base .ko files: {base_kos}")
     if repo is not None:
         repo_kos = sorted(str(path) for path in repo.rglob("*.ko"))
         if repo_kos:
@@ -439,13 +444,12 @@ def package(workspace, dist=None):
 
     version = (out / "include/config/kernel.release").read_text().strip()
     root = workspace / "staging/lib/modules" / version
-    if not root.is_dir():
-        raise ValueError(f"Missing installed base module tree: {root}")
-    modules = index_modules(root)
-    graph = flat_dependencies((root / "modules.dep").read_text(), modules)
+    modules = index_modules(root) if root.is_dir() else {}
+    dep_text = (root / "modules.dep").read_text() if (root / "modules.dep").is_file() else ""
+    graph = flat_dependencies(dep_text, modules)
     names = {normalized(filename): filename for filename in modules}
-    builtin = {normalized(Path(line).name) for line in
-               (root / "modules.builtin").read_text().splitlines() if line.strip()}
+    builtin_text = (root / "modules.builtin").read_text() if (root / "modules.builtin").is_file() else ""
+    builtin = {normalized(Path(line).name) for line in builtin_text.splitlines() if line.strip()}
     direct = {}
     for filename, path in modules.items():
         declared = {normalized(dep) for dep in modinfo(path, "depends").split(",") if dep}
@@ -496,7 +500,7 @@ def package(workspace, dist=None):
         })
 
     order = []
-    for file in sorted(root.rglob("modules.order*")):
+    for file in sorted(root.rglob("modules.order*")) if root.is_dir() else []:
         for line in file.read_text().splitlines():
             name = Path(line).name
             if excluded(name):
@@ -530,10 +534,10 @@ def package(workspace, dist=None):
     (meta / "module-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
     (meta / "module-layout.json").write_text(json.dumps({
         "profile": "monolithic",
-        "delivery": "boot-critical device drivers built into Image; base-tree modules in gki_modules",
+        "delivery": "all required base-tree and device drivers built into Image; no loadable .ko",
         "inventory_directories": ["gki_modules"],
-        "metadata_scope": "Base-tree modules only; built-in device modules are listed in monolithic-builtins.txt",
-        "autoload": "modules.order is not an autoload policy; monolithic device drivers need no module load",
+        "metadata_scope": "Built-in device modules are listed in monolithic-builtins.txt; gki_modules is empty for a full monolithic build",
+        "autoload": "no module loading required; all required drivers are built in",
     }, indent=2) + "\n")
     (meta / "monolithic-builtins.txt").write_text("".join(line + "\n" for line in device_entries))
     print(f"Packaged monolithic image metadata with {len(modules)} base modules and "

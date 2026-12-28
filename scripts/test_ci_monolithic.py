@@ -128,6 +128,7 @@ class MonolithicConfigTest(unittest.TestCase):
             ({**actual, "CONFIG_SOME_DISABLED_DEVICE": "m"}, device_syms | {"SOME_DISABLED_DEVICE"}),
             ({**actual, "CONFIG_MTK_FM_CHIP": '"MT6635_FM"'}, device_syms),
             ({**actual, "CONFIG_CFG80211": "m"}, device_syms),
+            ({**actual, "CONFIG_ZRAM": "m"}, device_syms),
             ({**actual, "CONFIG_CPU_FREQ": "n"}, device_syms),
             ({**actual, "CONFIG_EXT4_FS": "m"}, device_syms),
             ({**actual, "CONFIG_EROFS_FS_ZIP": "n"}, device_syms),
@@ -253,6 +254,26 @@ class MonolithicPackageTest(unittest.TestCase):
                     patch.object(PACKAGE, "modinfo", side_effect=info):
                 with self.assertRaisesRegex(ValueError, "non-base module"):
                     PACKAGE.package(workspace, Path(tmp2) / "dist")
+
+    def test_package_handles_empty_base_module_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            self._out_fixture(workspace)
+            version = "6.6-test-dirty"
+            root = workspace / "staging/lib/modules" / version
+            root.mkdir(parents=True)
+            for name in ("modules.dep", "modules.order", "modules.alias",
+                         "modules.softdep", "modules.builtin", "modules.builtin.modinfo"):
+                (root / name).write_text("")
+            PACKAGE.package(workspace)
+            dist = workspace / "dist"
+            self.assertTrue((dist / "gki_modules").is_dir())
+            self.assertEqual(list((dist / "gki_modules").glob("*.ko")), [])
+            self.assertEqual(json.loads((dist / "meta/module-inventory.json").read_text()), [])
+            self.assertEqual((dist / "meta/required-modules.txt").read_text(), "")
+            layout = json.loads((dist / "meta/module-layout.json").read_text())
+            self.assertEqual(layout["profile"], "monolithic")
+            self.assertIn("no loadable .ko", layout["delivery"])
 
     def test_package_excludes_gzvm_and_its_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
