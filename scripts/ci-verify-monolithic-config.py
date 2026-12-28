@@ -10,6 +10,13 @@ import sys
 
 # Required built-in drivers and their device-specific settings.
 BUILTIN_REQUIRED = {
+    "CONFIG_MTK_PROT_MEM_SSHEAP_V2": "y",
+    "CONFIG_MTK_WFD_SMEM_SUPPORT": "y",
+    "CONFIG_MTK_MDP_MTEE_SUPPORT": "y",
+    "CONFIG_MTK_CAMERA_MEM_SECURE_SUPPORT": "y",
+    "CONFIG_MTK_IOMMU_MISC_SECURE": "y",
+    "CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM": "y",
+    "CONFIG_MTK_SECURE_MEM_SUPPORT": "y",
     "CONFIG_MTK_FM_CHIP": '"MT6631_FM"',
     "CONFIG_MTK_DHCPV6C_WIFI": "y",
     "CONFIG_MTK_FMRADIO": "y",
@@ -301,6 +308,13 @@ BASE_REQUIRED = {
 # Subsystems deliberately deferred from the first boot-critical monolithic cut,
 # plus wrong-SoC/protocol drivers that must stay disabled.
 DEFERRED_OFF = [
+    "CONFIG_HAVE_MTK_ENABLE_GENIEZONE",
+    "CONFIG_MTK_GZ_MAIN",
+    "CONFIG_MTK_GZ_KREE",
+    "CONFIG_MTK_PROT_MEM_SUPPORT",
+    "CONFIG_MTK_MTEE_MULTI_CHUNK_SUPPORT",
+    "CONFIG_VIDEO_MTK_ISP_HCP",
+    "CONFIG_VIDEO_MTK_ISP_IPESYS",
     "CONFIG_MTK_GPS_EMI",
     "CONFIG_MTK_ECCCI_C2K_USB",
     "CONFIG_DEVICE_MODULES_MMC_MTK",

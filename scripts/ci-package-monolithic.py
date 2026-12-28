@@ -12,6 +12,10 @@ import sys
 
 
 REQUIRED_BUILTIN_FRAGMENTS = [
+    "drivers/gpu/drm/mediatek/mediatek_v2/mtk_disp_sec",
+    "drivers/dma-buf/heaps/mtk_sec_heap",
+    "drivers/misc/mediatek/trusted_mem/trusted_mem",
+    "drivers/misc/mediatek/iommu/iommu_secure",
     "drivers/misc/mediatek/connectivity/external/connfem/connfem",
     "drivers/misc/mediatek/connectivity/external/common/wmt_drv",
     "drivers/misc/mediatek/connectivity/external/bt/mt66xx/wmt/bt_drv_connac1x",
@@ -163,6 +167,14 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/misc/mediatek/sensor/1.0/sensorfusion/fusion",
 ]
 REQUIRED_KERNEL_SYMBOLS = [
+    "mtk_disp_sec_init",
+    "trusted_mem_driver_init",
+    "trusted_mem_api_alloc",
+    "get_tee_peer_ops",
+    "mtk_sec_heap_init",
+    "dmabuf_to_secure_handle",
+    "mtk_iommu_sec_bk_init_by_atf",
+    "cmdq_sec_pkt_set_data",
     "connfem_mod_init",
     "wmt_detect_driver_init",
     "BT_init",

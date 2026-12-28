@@ -130,6 +130,9 @@ class MonolithicConfigTest(unittest.TestCase):
             ({**actual, "CONFIG_CFG80211": "m"}, device_syms),
             ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_6893": "y"}, device_syms),
             ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_9999": "y"}, device_syms),
+            ({**actual, "CONFIG_MTK_PROT_MEM_SUPPORT": "y"}, device_syms),
+            ({**actual, "CONFIG_MTK_GZ_KREE": "y"}, device_syms),
+            ({**actual, "CONFIG_MTK_SECURE_MEM_SUPPORT": "n"}, device_syms),
             ({**actual, "CONFIG_VIDEO_MTK_ISP_IMGSYS": "y"}, device_syms),
         ]
         for values, symbols in cases:
