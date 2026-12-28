@@ -59,6 +59,9 @@ jobs:
       - name: Test CI validators offline
         run: python3 -B -m unittest discover -s kernel_device_modules-6.6/scripts -p 'test_ci_*.py' -v
 
+      - name: Fetch pinned Selene connectivity drivers
+        run: python3 kernel_device_modules-6.6/scripts/ci-connectivity.py fetch "$GITHUB_WORKSPACE"
+
       - name: Configure kernel + Selene monolithic overlays
         run: |
           set -euo pipefail

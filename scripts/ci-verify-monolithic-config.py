@@ -8,8 +8,15 @@ import re
 import sys
 
 
-# Boot-critical device-module symbols that must be linked into Image (all =y).
+# Required built-in drivers and their device-specific settings.
 BUILTIN_REQUIRED = {
+    "CONFIG_MTK_FM_CHIP": '"MT6631_FM"',
+    "CONFIG_MTK_DHCPV6C_WIFI": "y",
+    "CONFIG_MTK_FMRADIO": "y",
+    "CONFIG_MTK_GPS_SUPPORT": "y",
+    "CONFIG_MTK_COMBO_GPS": "y",
+    "CONFIG_MTK_COMBO_WIFI": "y",
+    "CONFIG_MTK_COMBO_BT": "y",
     "CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH": "y",
     "CONFIG_MTK_MD_POWER_THROTTLING": "y",
     "CONFIG_MTK_MDPM_LEGACY": "y",
@@ -260,6 +267,9 @@ BUILTIN_REQUIRED = {
 
 # Base-tree kernel services the built-in device drivers rely on.
 BASE_REQUIRED = {
+    "CONFIG_RFKILL": "y",
+    "CONFIG_CFG80211_WEXT": "y",
+    "CONFIG_CFG80211": "y",
     "CONFIG_MODULES": "y",
     "CONFIG_MODVERSIONS": "y",
     "CONFIG_FB": "y",
@@ -291,14 +301,13 @@ BASE_REQUIRED = {
 # Subsystems deliberately deferred from the first boot-critical monolithic cut,
 # plus wrong-SoC/protocol drivers that must stay disabled.
 DEFERRED_OFF = [
+    "CONFIG_MTK_GPS_EMI",
+    "CONFIG_MTK_ECCCI_C2K_USB",
     "CONFIG_DEVICE_MODULES_MMC_MTK",
     "CONFIG_DEVICE_MODULES_SCSI_UFS_MEDIATEK",
     "CONFIG_TRUSTONIC_TEE_SUPPORT",
     "CONFIG_RPMB_INTF_DEV",
     "CONFIG_RPMB_SIM",
-    "CONFIG_MTK_COMBO_WIFI",
-    "CONFIG_MTK_COMBO_BT",
-    "CONFIG_MTK_COMBO_GPS",
     "CONFIG_MTK_CONN_SCP",
     "CONFIG_VIDEO_MTK_ISP_IMGSYS",
     "CONFIG_MTK_APUSYS_SUPPORT",

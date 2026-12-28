@@ -126,6 +126,8 @@ class MonolithicConfigTest(unittest.TestCase):
             ({**actual, "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN": "n"}, device_syms),
             ({**actual, "CONFIG_BACKLIGHT_LM3697": "m"}, device_syms),
             ({**actual, "CONFIG_SOME_DISABLED_DEVICE": "m"}, device_syms | {"SOME_DISABLED_DEVICE"}),
+            ({**actual, "CONFIG_MTK_FM_CHIP": '"MT6635_FM"'}, device_syms),
+            ({**actual, "CONFIG_CFG80211": "m"}, device_syms),
             ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_6893": "y"}, device_syms),
             ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_9999": "y"}, device_syms),
             ({**actual, "CONFIG_VIDEO_MTK_ISP_IMGSYS": "y"}, device_syms),
@@ -408,6 +410,18 @@ class MonolithicPackageTest(unittest.TestCase):
 
 
 class WorkflowContractTest(unittest.TestCase):
+    def test_all_pinned_connectivity_modules_are_required_in_image(self):
+        lock = json.loads((ROOT / "scripts/ci-connectivity.json").read_text())
+        root = Path("drivers/misc/mediatek/connectivity/external")
+        expected = {
+            str(root / src["path"] / src["target"] / Path(src["module"]).stem)
+            for src in lock["sources"]
+        }
+        actual = {path for path in PACKAGE.REQUIRED_BUILTIN_FRAGMENTS
+                  if path.startswith(f"{root}/")}
+        self.assertEqual(actual, expected)
+
+
     def test_monolithic_workflow_is_separate_and_preserves_modular_profile(self):
         modular = (ROOT / ".github/workflows/compile-6.6.yml").read_text()
         mono = (ROOT / ".github/workflows/compile-6.6-monolithic.yml").read_text()
@@ -416,6 +430,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("selene-monolithic.config", mono)
         self.assertNotIn("selene-connectivity.config", mono)
         self.assertIn("ci-prepare-monolithic.py prepare", mono)
+        self.assertLess(mono.index("ci-connectivity.py fetch"), mono.index("gki_defconfig"))
         self.assertIn("ci-verify-monolithic-config.py", mono)
         self.assertIn("ci-package-monolithic.py verify", mono)
         self.assertIn("ci-package-monolithic.py package", mono)

@@ -41,53 +41,38 @@ ifneq ($(KERNELRELEASE),)
     ifeq ($(CONFIG_MTK_COMBO), y)
         ccflags-y += -D CFG_CONNADP_BUILD_IN
     endif
-    # Do build-in for Makefile checking
-    # export CONFIG_WLAN_DRV_BUILD_IN=y
-
-    ifeq ($(CONFIG_WLAN_DRV_BUILD_IN),y)
-        PATH_TO_WMT_DRV      = vendor/mediatek/kernel_modules/connectivity/common
-        PATH_TO_WLAN_CHR_DRV = vendor/mediatek/kernel_modules/connectivity/wlan/adaptor
-        PATH_TO_WLAN_DRV     = vendor/mediatek/kernel_modules/connectivity/wlan/core/gen4m
-
-        ABS_PATH_TO_WMT_DRV      = $(DEVICE_MODULES_PATH)/../$(PATH_TO_WMT_DRV)
-        ABS_PATH_TO_WLAN_CHR_DRV = $(DEVICE_MODULES_PATH)/../$(PATH_TO_WLAN_CHR_DRV)
-        ABS_PATH_TO_WLAN_DRV     = $(DEVICE_MODULES_PATH)/../$(PATH_TO_WLAN_DRV)
-
-        # check wlan driver folder
-        ifeq (,$(wildcard $(ABS_PATH_TO_WMT_DRV)))
-            $(error $(ABS_PATH_TO_WMT_DRV) is not existed)
+    ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
+    ifeq ($(CONFIG_MTK_COMBO),y)
+        # Preserve the vendor hierarchy for relative includes in BT and FM.
+        conn_root := $(realpath $(DEVICE_MODULES_PATH)/../vendor/mediatek/kernel_modules/connectivity)
+        conn_link := $(srctree)/$(src)/external
+        ifeq ($(conn_root),)
+            $(error Fetch pinned connectivity sources with scripts/ci-connectivity.py first)
         endif
-        ifeq (,$(wildcard $(ABS_PATH_TO_WLAN_CHR_DRV)))
-            $(error $(ABS_PATH_TO_WLAN_CHR_DRV) is not existed)
-        endif
-        ifeq (,$(wildcard $(ABS_PATH_TO_WLAN_DRV)))
-            $(error $(ABS_PATH_TO_WLAN_DRV) is not existed)
+        ifneq ($(realpath $(conn_link)),$(conn_root))
+            $(shell ln -sT $(conn_root) $(conn_link))
+            ifneq ($(realpath $(conn_link)),$(conn_root))
+                $(error Cannot link $(conn_link) to $(conn_root))
+            endif
         endif
 
-        $(warning symbolic link to $(PATH_TO_WMT_DRV))
-        $(warning symbolic link to $(PATH_TO_WLAN_CHR_DRV))
-        $(warning symbolic link to $(PATH_TO_WLAN_DRV))
+        export CONFIG_WLAN_DRV_BUILD_IN := y
+        export MTK_CONSYS_ADIE := MT6631
+        export BT_PLATFORM := connac1x
+        export CONNAC_VER := 1_0
+        export WLAN_BUILD_COMMON := 1
+        export CONFIG_MTK_COMBO_WIFI_HIF := axi
+        export MTK_COMBO_CHIP := CONNAC
+        export WLAN_CHIP_ID := 6768
+        export MTK_ANDROID_WMT := y
+        export MTK_ANDROID_EMI := y
 
-        $(shell unlink $(srctree)/$(src)/wmt_drv)
-        $(shell unlink $(srctree)/$(src)/wmt_chrdev_wifi)
-        $(shell unlink $(srctree)/$(src)/wlan_drv_gen4m)
-
-        $(shell ln -s $(ABS_PATH_TO_WMT_DRV)      $(srctree)/$(src)/wmt_drv)
-        $(shell ln -s $(ABS_PATH_TO_WLAN_CHR_DRV) $(srctree)/$(src)/wmt_chrdev_wifi)
-        $(shell ln -s $(ABS_PATH_TO_WLAN_DRV)     $(srctree)/$(src)/wlan_drv_gen4m)
-
-        # for gen4m options
-        export CONFIG_MTK_COMBO_WIFI_HIF=axi
-        export MTK_COMBO_CHIP=CONNAC
-        export WLAN_CHIP_ID=6765
-        export MTK_ANDROID_WMT=y
-
-        # Do build-in for xxx.c checking
-        subdir-ccflags-y += -D MTK_WCN_REMOVE_KERNEL_MODULE
-        subdir-ccflags-y += -D MTK_WCN_BUILT_IN_DRIVER
-        obj-y += wmt_drv/
-        obj-y += wmt_chrdev_wifi/
-        obj-y += wlan_drv_gen4m/
+        obj-y += external/connfem/ external/common/
+        obj-$(CONFIG_MTK_COMBO_BT) += external/bt/mt66xx/wmt/
+        obj-$(CONFIG_MTK_COMBO_WIFI) += external/wlan/adaptor/ external/wlan/core/gen4m/
+        obj-$(CONFIG_MTK_COMBO_GPS) += external/gps/
+        obj-$(CONFIG_MTK_FMRADIO) += external/fmradio/Build/mt6631/
+    endif
     endif
 
 # Otherwise we were called directly from the command line;

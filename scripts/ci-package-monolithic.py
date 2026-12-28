@@ -12,6 +12,13 @@ import sys
 
 
 REQUIRED_BUILTIN_FRAGMENTS = [
+    "drivers/misc/mediatek/connectivity/external/connfem/connfem",
+    "drivers/misc/mediatek/connectivity/external/common/wmt_drv",
+    "drivers/misc/mediatek/connectivity/external/bt/mt66xx/wmt/bt_drv_connac1x",
+    "drivers/misc/mediatek/connectivity/external/wlan/adaptor/wmt_chrdev_wifi",
+    "drivers/misc/mediatek/connectivity/external/wlan/core/gen4m/wlan_drv_gen4m",
+    "drivers/misc/mediatek/connectivity/external/gps/gps_drv",
+    "drivers/misc/mediatek/connectivity/external/fmradio/Build/mt6631/fmradio_drv_mt6631",
     "drivers/misc/mediatek/ccci_util/ccci_util_lib",
     "drivers/misc/mediatek/ccmni/ccmni",
     "drivers/misc/mediatek/rps/rps_perf",
@@ -156,6 +163,13 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/misc/mediatek/sensor/1.0/sensorfusion/fusion",
 ]
 REQUIRED_KERNEL_SYMBOLS = [
+    "connfem_mod_init",
+    "wmt_detect_driver_init",
+    "BT_init",
+    "WIFI_init",
+    "initWlan",
+    "gps_mod_init",
+    "mt_fm_init",
     "ccci_util_init",
     "ccci_init",
     "ccci_cldma_init",
