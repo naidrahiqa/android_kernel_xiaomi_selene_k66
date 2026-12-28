@@ -88,6 +88,23 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/misc/mediatek/power_throttling/pmic_lbat_service",
     "drivers/misc/mediatek/power_throttling/pmic_lvsys_notify",
     "drivers/misc/mediatek/pbm/mtk_pbm",
+    "drivers/misc/mediatek/scp/cm4/scp",
+    "drivers/misc/mediatek/sensor/1.0/sensorHub/sensorHub",
+    "drivers/misc/mediatek/sensor/1.0/hwmon/hwmon",
+    "drivers/misc/mediatek/sensor/1.0/sensor_probe/sensor_probe",
+    "drivers/misc/mediatek/sensor/1.0/alsps/alsps_common",
+    "drivers/misc/mediatek/sensor/1.0/alsps/alspshub/alspshub",
+    "drivers/misc/mediatek/sensor/1.0/accelerometer/accel_common",
+    "drivers/misc/mediatek/sensor/1.0/accelerometer/accelhub/accelhub",
+    "drivers/misc/mediatek/sensor/1.0/gyroscope/gyro_common",
+    "drivers/misc/mediatek/sensor/1.0/gyroscope/gyrohub/gyrohub",
+    "drivers/misc/mediatek/sensor/1.0/magnetometer/mag_common",
+    "drivers/misc/mediatek/sensor/1.0/magnetometer/maghub/maghub",
+    "drivers/misc/mediatek/sensor/1.0/barometer/baro_common",
+    "drivers/misc/mediatek/sensor/1.0/step_counter/step_counter",
+    "drivers/misc/mediatek/sensor/1.0/situation/situation",
+    "drivers/misc/mediatek/sensor/1.0/situation/situation_hub/situationhub",
+    "drivers/misc/mediatek/sensor/1.0/sensorfusion/fusion",
 ]
 REQUIRED_KERNEL_SYMBOLS = [
     "mtk_drm_probe",
@@ -120,6 +137,14 @@ REQUIRED_KERNEL_SYMBOLS = [
     "register_dlpt_notify",
     "kicker_pbm_by_flash",
     "nqx_probe",
+    "scp_ipi_send",
+    "scp_register_feature",
+    "scp_A_register_notify",
+    "scp_dvfs_init",
+    "sensor_enable_to_hub",
+    "sensor_input_event",
+    "alsps_probe",
+    "situation_init",
 ]
 DEVICE_PREFIX = "kernel_device_modules-6.6/"
 # gzvm.ko must not reach the monolithic package: its probe issues an HVC that
