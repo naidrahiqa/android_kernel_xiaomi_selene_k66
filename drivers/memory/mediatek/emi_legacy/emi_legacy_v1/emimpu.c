@@ -27,6 +27,11 @@
 #define EMI_MPUT_OFFSET	(0x1F8)
 #define EMI_MPUT_2ND_OFFSET	(0x1FC)
 
+/* the start/end SMC words carry the region/domain group from bit 24 up */
+#define EMIMPU_ADDR_FIELD_BITS	24
+#define EMIMPU_MIN_DRAM_SPAN	(256ULL << 20)
+#define EMIMPU_LK_RANK_UNIT	(128ULL << 20)
+
 LIST_HEAD(mpucb_list);
 static DEFINE_MUTEX(mpucb_mutex);
 
@@ -51,6 +56,8 @@ struct emimpu_dev_t {
 	unsigned int ctrl_intf;
 	struct emimpu_region_t *ap_rg_info;
 	struct emimpu_dbg_cb *dbg_cb_list;
+	struct work_struct dump_msg_work;
+	int irq;
 };
 
 struct emimpu_callbacks {
@@ -63,6 +70,7 @@ struct emimpu_callbacks {
 static struct platform_device *emimpu_pdev;
 static unsigned int bypass;
 static int emimpu_probe(struct platform_device *pdev);
+static struct platform_driver emimpu_drv;
 static irqreturn_t (*pre_handling_cb)(
 	unsigned int emi_id, struct reg_info_t *dump, unsigned int leng);
 static void (*post_clear_cb)(unsigned int emi_id);
@@ -83,6 +91,7 @@ static void set_regs(
 int emimpu_ap_region_init(void)
 {
 	struct emimpu_dev_t *emimpu_dev_ptr;
+	int ret;
 
 	if (!emimpu_pdev)
 		return 0;
@@ -94,12 +103,14 @@ int emimpu_ap_region_init(void)
 	if (!(emimpu_dev_ptr->ap_rg_info))
 		return 0;
 
-	mtk_emimpu_set_protection(emimpu_dev_ptr->ap_rg_info);
+	ret = mtk_emimpu_set_protection(emimpu_dev_ptr->ap_rg_info);
+	if (ret)
+		pr_err("%s: AP region was not programmed (%d)\n", __func__, ret);
 	mtk_emimpu_free_region(emimpu_dev_ptr->ap_rg_info);
 
 	kfree(emimpu_dev_ptr->ap_rg_info);
 	emimpu_dev_ptr->ap_rg_info = NULL;
-	return 0;
+	return ret;
 }
 
 /*
@@ -109,18 +120,10 @@ int emimpu_ap_region_init(void)
  *
  * Returns 0 for success and 1 for abort
  */
-int mtk_emimpu_init_region(
+static int emimpu_init_region(struct emimpu_dev_t *emimpu_dev_ptr,
 	struct emimpu_region_t *rg_info, unsigned int rg_num)
 {
-	struct emimpu_dev_t *emimpu_dev_ptr;
-	unsigned int size;
 	unsigned int i;
-
-	if (!emimpu_pdev)
-		return -1;
-
-	emimpu_dev_ptr =
-		(struct emimpu_dev_t *)platform_get_drvdata(emimpu_pdev);
 
 	if (rg_num >= emimpu_dev_ptr->region_cnt) {
 		pr_info("%s: fail, out-of-range region\n", __func__);
@@ -132,14 +135,25 @@ int mtk_emimpu_init_region(
 	rg_info->rg_num = rg_num;
 	rg_info->lock = false;
 
-	size = sizeof(unsigned int) * emimpu_dev_ptr->domain_cnt;
-	rg_info->apc = kmalloc(size, GFP_KERNEL);
+	rg_info->apc = kmalloc_array(emimpu_dev_ptr->domain_cnt,
+		sizeof(unsigned int), GFP_KERNEL);
 	if (!(rg_info->apc))
 		return -1;
 	for (i = 0; i < emimpu_dev_ptr->domain_cnt; i++)
 		rg_info->apc[i] = MTK_EMIMPU_FORBIDDEN;
 
 	return 0;
+}
+
+int mtk_emimpu_init_region(
+	struct emimpu_region_t *rg_info, unsigned int rg_num)
+{
+	if (!emimpu_pdev)
+		return -1;
+
+	return emimpu_init_region(
+		(struct emimpu_dev_t *)platform_get_drvdata(emimpu_pdev),
+		rg_info, rg_num);
 }
 EXPORT_SYMBOL(mtk_emimpu_init_region);
 
@@ -217,6 +231,25 @@ int mtk_emimpu_lock_region(struct emimpu_region_t *rg_info, bool lock)
 EXPORT_SYMBOL(mtk_emimpu_lock_region);
 
 /*
+ * Check that [start, end] is a range the set protection SMC can carry: the
+ * shifted addresses must fit below the control fields at bit 24, and the
+ * range must be aligned the way mtk_emimpu_set_protection() expects.
+ */
+static bool emimpu_range_valid(struct emimpu_dev_t *emimpu_dev_ptr,
+	unsigned long long start, unsigned long long end)
+{
+	unsigned long long align_mask;
+
+	if (emimpu_dev_ptr->addr_align < 1 || emimpu_dev_ptr->addr_align > 31)
+		return false;
+	align_mask = (1ULL << emimpu_dev_ptr->addr_align) - 1;
+	if (start >= end || (start & align_mask) || (end & align_mask) != align_mask)
+		return false;
+	return !((start >> emimpu_dev_ptr->addr_align) >> EMIMPU_ADDR_FIELD_BITS) &&
+		!((end >> emimpu_dev_ptr->addr_align) >> EMIMPU_ADDR_FIELD_BITS);
+}
+
+/*
  * mtk_emimpu_set_protection - set emimpu protect into device
  * @rg_info:	the target region information
  *
@@ -228,7 +261,6 @@ int mtk_emimpu_set_protection(struct emimpu_region_t *rg_info)
 	unsigned int start, end;
 	unsigned int group_apc;
 	unsigned int d_group;
-	unsigned int align_mask;
 	struct arm_smccc_res smc_res;
 	int i, j;
 
@@ -251,12 +283,11 @@ int mtk_emimpu_set_protection(struct emimpu_region_t *rg_info)
 	 */
 	pr_info("%s: rg(%u, [%#llx, %#llx]), align_bit(%u).\n", __func__, rg_info->rg_num,
 		rg_info->start, rg_info->end, emimpu_dev_ptr->addr_align);
-	align_mask = (0x1u << emimpu_dev_ptr->addr_align) - 1;
-	if ((0x0 != (align_mask & rg_info->start)) ||
-		(align_mask != (align_mask & rg_info->end))) {
-		panic("%s: region(%u, [%#llx, %#llx]) is not align!",
+	if (!emimpu_range_valid(emimpu_dev_ptr, rg_info->start, rg_info->end) ||
+	    rg_info->rg_num >= emimpu_dev_ptr->region_cnt) {
+		pr_err("%s: region(%u, [%#llx, %#llx]) is not valid!\n",
 			__func__, rg_info->rg_num, rg_info->start, rg_info->end);
-		return -1;
+		return -EINVAL;
 	}
 
 	start = (unsigned int)
@@ -276,6 +307,15 @@ int mtk_emimpu_set_protection(struct emimpu_region_t *rg_info)
 
 		arm_smccc_smc(MTK_SIP_EMIMPU_CONTROL, MTK_EMIMPU_SET,
 			start, end, group_apc, 0, 0, 0, &smc_res);
+		/* SIP_SVC_E_SUCCESS is 0, every error code is negative */
+		if ((long)smc_res.a0 < 0) {
+			pr_err("%s: firmware rejected rg(%u) group %d: %ld\n",
+				__func__, rg_info->rg_num, i, (long)smc_res.a0);
+			return -EIO;
+		}
+		if (smc_res.a0)
+			pr_info("%s: rg(%u) group %d returned %#lx\n",
+				__func__, rg_info->rg_num, i, (unsigned long)smc_res.a0);
 	}
 
 	return 0;
@@ -728,7 +768,7 @@ static void emimpu_dump_msg(struct work_struct *work)
 {
 	struct emimpu_dbg_cb *curr_dbg_cb;
 	struct emimpu_dev_t *emimpu_dev_ptr =
-		(struct emimpu_dev_t *)platform_get_drvdata(emimpu_pdev);
+		container_of(work, struct emimpu_dev_t, dump_msg_work);
 
 	for (curr_dbg_cb = emimpu_dev_ptr->dbg_cb_list; curr_dbg_cb;
 		curr_dbg_cb = curr_dbg_cb->next_dbg_cb)
@@ -738,7 +778,6 @@ static void emimpu_dump_msg(struct work_struct *work)
 	aee_kernel_exception("EMIMPU", emimpu_dev_ptr->violation_msg);
 	emimpu_dev_ptr->in_msg_dump = 0;
 }
-static DECLARE_WORK(emimpu_dump_msg_wq, emimpu_dump_msg);
 
 static int bypass_violation(unsigned int emi_id, struct reg_info_t *dump, unsigned int len)
 {
@@ -776,8 +815,7 @@ static int bypass_violation(unsigned int emi_id, struct reg_info_t *dump, unsign
 
 static irqreturn_t emimpu_violation_irq(int irq, void *dev_id)
 {
-	struct emimpu_dev_t *emimpu_dev_ptr =
-		(struct emimpu_dev_t *)platform_get_drvdata(emimpu_pdev);
+	struct emimpu_dev_t *emimpu_dev_ptr = dev_id;
 	struct reg_info_t *dump_reg = emimpu_dev_ptr->dump_reg;
 	void __iomem *emi_cen_base;
 	unsigned int emi_id;
@@ -863,7 +901,7 @@ static irqreturn_t emimpu_violation_irq(int irq, void *dev_id)
 	pr_info("%s: %s", __func__, aee_msg);
 	if (mpu_violation) {
 		emimpu_dev_ptr->in_msg_dump = 1;
-		schedule_work(&emimpu_dump_msg_wq);
+		schedule_work(&emimpu_dev_ptr->dump_msg_work);
 	}
 
 ignore_violation:
@@ -875,6 +913,17 @@ ignore_violation:
 
 static int emimpu_remove(struct platform_device *dev)
 {
+	struct emimpu_dev_t *emimpu_dev_ptr = platform_get_drvdata(dev);
+
+	/* stop new users first, then quiesce the IRQ and its work */
+	if (emimpu_pdev == dev)
+		emimpu_pdev = NULL;
+	if (emimpu_dev_ptr) {
+		disable_irq(emimpu_dev_ptr->irq);
+		cancel_work_sync(&emimpu_dev_ptr->dump_msg_work);
+	}
+	driver_remove_file(&emimpu_drv.driver, &driver_attr_emimpu_ctrl);
+
 	return 0;
 }
 
@@ -893,17 +942,74 @@ static struct platform_driver emimpu_drv = {
 	},
 };
 
+/*
+ * LKs older than this driver (selene's, for one) do not fill in dram_start
+ * and dram_end here. Take the DRAM span from the memory nodes, which they do
+ * fix up, as the 4.19 mpu driver took it from memblock for its AP region.
+ */
+static int emimpu_dram_range_from_memory(struct emimpu_dev_t *emimpu_dev_ptr)
+{
+	unsigned long long start = ULLONG_MAX, end = 0;
+	unsigned long long align_mask, lk_total = 0;
+	struct device_node *np;
+	struct resource res;
+	unsigned int rk_size;
+	int i, n;
+
+	for_each_node_by_type(np, "memory") {
+		if (!of_device_is_available(np))
+			continue;
+		n = of_address_count(np);
+		for (i = 0; i < n; i++) {
+			if (of_address_to_resource(np, i, &res)) {
+				pr_info("%s: bad memory reg tuple %d\n", __func__, i);
+				of_node_put(np);
+				return -EINVAL;
+			}
+			if (!resource_size(&res))
+				continue;
+			start = min_t(unsigned long long, start, res.start);
+			end = max_t(unsigned long long, end, res.end);
+		}
+	}
+	if (start >= end || end - start + 1 < EMIMPU_MIN_DRAM_SPAN) {
+		pr_info("%s: implausible memory span [%#llx, %#llx]\n",
+			__func__, start, end);
+		return -ENODEV;
+	}
+
+	/* the span has to cover the ranks the LK reports, when it reports any */
+	np = of_find_compatible_node(NULL, NULL, "mediatek,emi");
+	if (np) {
+		for (i = 0; !of_property_read_u32_index(np,
+				"emi_info,rank_size", i, &rk_size); i++)
+			lk_total += (unsigned long long)rk_size * EMIMPU_LK_RANK_UNIT;
+		of_node_put(np);
+	}
+	if (lk_total && end - start + 1 < lk_total) {
+		pr_info("%s: memory span [%#llx, %#llx] is below the LK's %#llx\n",
+			__func__, start, end, lk_total);
+		return -ENODEV;
+	}
+
+	align_mask = (1ULL << emimpu_dev_ptr->addr_align) - 1;
+	emimpu_dev_ptr->dram_start = start & ~align_mask;
+	emimpu_dev_ptr->dram_end = end | align_mask;
+	pr_info("%s: dram_start/dram_end from the memory nodes\n", __func__);
+
+	return 0;
+}
+
 static int emimpu_probe(struct platform_device *pdev)
 {
 	struct device_node *emimpu_node = pdev->dev.of_node;
-	struct device_node *emicen_node =
-		of_parse_phandle(emimpu_node, "mediatek,emi-reg", 0);
+	struct device_node *emicen_node;
 	struct emimpu_dev_t *emimpu_dev_ptr;
 	struct emimpu_region_t *rg_info;
 	struct arm_smccc_res smc_res;
 	struct resource *res;
+	struct resource cen_res;
 	unsigned int *dump_list;
-	unsigned int emimpu_irq;
 	unsigned int i;
 	unsigned int *ap_apc;
 	unsigned int ap_region;
@@ -912,13 +1018,11 @@ static int emimpu_probe(struct platform_device *pdev)
 	int ret;
 
 	pr_info("%s: module probe.\n", __func__);
-	emimpu_dev_ptr = devm_kmalloc(&pdev->dev,
+	emimpu_dev_ptr = devm_kzalloc(&pdev->dev,
 		sizeof(struct emimpu_dev_t), GFP_KERNEL);
 	if (!emimpu_dev_ptr)
 		return -ENOMEM;
-	emimpu_dev_ptr->in_msg_dump = 0;
-	emimpu_dev_ptr->show_region = 0;
-	emimpu_dev_ptr->dbg_cb_list = NULL;
+	INIT_WORK(&emimpu_dev_ptr->dump_msg_work, emimpu_dump_msg);
 
 	emimpu_dev_ptr->violation_msg = devm_kmalloc(&pdev->dev,
 		MTK_EMI_MAX_CMD_LEN, GFP_KERNEL);
@@ -938,6 +1042,14 @@ static int emimpu_probe(struct platform_device *pdev)
 		pr_info("%s: get domain_cnt fail\n", __func__);
 		return -EINVAL;
 	}
+	/* the SMC packs 8 domains per group and the region id above bit 24 */
+	if (!emimpu_dev_ptr->region_cnt || emimpu_dev_ptr->region_cnt > 256 ||
+	    !emimpu_dev_ptr->domain_cnt || emimpu_dev_ptr->domain_cnt % 8 ||
+	    emimpu_dev_ptr->domain_cnt > 64) {
+		pr_info("%s: bad region_cnt %u or domain_cnt %u\n", __func__,
+			emimpu_dev_ptr->region_cnt, emimpu_dev_ptr->domain_cnt);
+		return -EINVAL;
+	}
 
 	ret = of_property_read_u32(emimpu_node,
 		"addr_align", &(emimpu_dev_ptr->addr_align));
@@ -945,25 +1057,27 @@ static int emimpu_probe(struct platform_device *pdev)
 		pr_info("%s: get addr_align fail\n", __func__);
 		return -EINVAL;
 	}
-
-	ret = of_property_read_u64(emimpu_node,
-		"dram_start", &(emimpu_dev_ptr->dram_start));
-	if (ret) {
-		pr_info("%s: get dram_start fail\n", __func__);
+	if (emimpu_dev_ptr->addr_align < 1 || emimpu_dev_ptr->addr_align > 31) {
+		pr_info("%s: bad addr_align %u\n", __func__,
+			emimpu_dev_ptr->addr_align);
 		return -EINVAL;
 	}
 
 	ret = of_property_read_u64(emimpu_node,
 		"dram_start", &(emimpu_dev_ptr->dram_start));
+	if (!ret)
+		ret = of_property_read_u64(emimpu_node,
+			"dram_end", &(emimpu_dev_ptr->dram_end));
+	if (ret)
+		ret = emimpu_dram_range_from_memory(emimpu_dev_ptr);
 	if (ret) {
 		pr_info("%s: get dram_start fail\n", __func__);
 		return -EINVAL;
 	}
-
-	ret = of_property_read_u64(emimpu_node,
-		"dram_end", &(emimpu_dev_ptr->dram_end));
-	if (ret) {
-		pr_info("%s: get dram_end fail\n", __func__);
+	if (!emimpu_range_valid(emimpu_dev_ptr,
+			emimpu_dev_ptr->dram_start, emimpu_dev_ptr->dram_end)) {
+		pr_info("%s: bad DRAM range [%#llx, %#llx]\n", __func__,
+			emimpu_dev_ptr->dram_start, emimpu_dev_ptr->dram_end);
 		return -EINVAL;
 	}
 
@@ -1054,27 +1168,43 @@ static int emimpu_probe(struct platform_device *pdev)
 	}
 
 	/* get EMI base addr */
+	emicen_node = of_parse_phandle(emimpu_node, "mediatek,emi-reg", 0);
+	if (!emicen_node) {
+		pr_info("%s: get mediatek,emi-reg fail\n", __func__);
+		return -EINVAL;
+	}
 	ret = of_property_count_elems_of_size(
 			emicen_node, "reg", sizeof(unsigned int) * 4);
 	if (ret <= 0) {
 		pr_info("%s: get emi_cen_cnt fail\n", __func__);
+		of_node_put(emicen_node);
 		return -EINVAL;
 	}
 	emimpu_dev_ptr->emi_cen_cnt = (unsigned int)ret;
 	emimpu_dev_ptr->emi_cen_base = devm_kmalloc_array(&pdev->dev,
 		emimpu_dev_ptr->emi_cen_cnt, sizeof(phys_addr_t), GFP_KERNEL);
-	if (!(emimpu_dev_ptr->emi_cen_base))
-		return -ENOMEM;
 	emimpu_dev_ptr->emi_mpu_base = devm_kmalloc_array(&pdev->dev,
 		emimpu_dev_ptr->emi_cen_cnt, sizeof(phys_addr_t), GFP_KERNEL);
-	if (!(emimpu_dev_ptr->emi_mpu_base))
+	if (!emimpu_dev_ptr->emi_cen_base || !emimpu_dev_ptr->emi_mpu_base) {
+		of_node_put(emicen_node);
 		return -ENOMEM;
+	}
 	for (i = 0; i < emimpu_dev_ptr->emi_cen_cnt; i++) {
-		emimpu_dev_ptr->emi_cen_base[i] = of_iomap(emicen_node, i);
-		if (IS_ERR(emimpu_dev_ptr->emi_cen_base[i])) {
+		/*
+		 * The CEN bank belongs to the emicen device, which already
+		 * requested the region. Map it without a region request, or
+		 * the probe fails with -EBUSY.
+		 */
+		emimpu_dev_ptr->emi_cen_base[i] = NULL;
+		if (!of_address_to_resource(emicen_node, i, &cen_res))
+			emimpu_dev_ptr->emi_cen_base[i] =
+				devm_ioremap(&pdev->dev, cen_res.start,
+					     resource_size(&cen_res));
+		if (!emimpu_dev_ptr->emi_cen_base[i]) {
 			pr_info("%s: unable to map EMI%d CEN base\n",
 				__func__, i);
-			return -EINVAL;
+			of_node_put(emicen_node);
+			return -ENOMEM;
 		}
 
 		res = platform_get_resource(pdev, IORESOURCE_MEM, i);
@@ -1083,71 +1213,91 @@ static int emimpu_probe(struct platform_device *pdev)
 		if (IS_ERR(emimpu_dev_ptr->emi_mpu_base[i])) {
 			pr_info("%s: unable to map EMI%d MPU base\n",
 				__func__, i);
-			return -EINVAL;
+			of_node_put(emicen_node);
+			return PTR_ERR(emimpu_dev_ptr->emi_mpu_base[i]);
 		}
 	}
-
-	platform_set_drvdata(pdev, emimpu_dev_ptr);
-	emimpu_pdev = pdev;
-
-	/* enable AP region */
-	ret = of_property_read_u32(emimpu_node, "ap_region", &ap_region);
-	if (ret) {
-		emimpu_dev_ptr->ap_rg_info = NULL;
-		pr_info("%s: no ap_region\n", __func__);
-	} else {
-		size = sizeof(unsigned int) * emimpu_dev_ptr->domain_cnt;
-		ap_apc = devm_kmalloc(&pdev->dev, size, GFP_KERNEL);
-		if (!ap_apc)
-			return -ENOMEM;
-		ret = of_property_read_u32_array(emimpu_node, "ap_apc",
-			(unsigned int *)ap_apc, emimpu_dev_ptr->domain_cnt);
-		if (ret) {
-			pr_info("%s: fail to get ap_apc\n", __func__);
-			return -EINVAL;
-		}
-
-		emimpu_dev_ptr->ap_rg_info =
-			kmalloc(sizeof(struct emimpu_region_t), GFP_KERNEL);
-		if (!(emimpu_dev_ptr->ap_rg_info))
-			return -ENOMEM;
-		rg_info = emimpu_dev_ptr->ap_rg_info;
-		mtk_emimpu_init_region(rg_info, ap_region);
-		mtk_emimpu_set_addr(rg_info,
-			emimpu_dev_ptr->dram_start, emimpu_dev_ptr->dram_end);
-		for (i = 0; i < emimpu_dev_ptr->domain_cnt; i++)
-			if (ap_apc[i] != MTK_EMIMPU_FORBIDDEN)
-				mtk_emimpu_set_apc(rg_info, i, ap_apc[i]);
-		mtk_emimpu_lock_region(rg_info, MTK_EMIMPU_LOCK);
-		devm_kfree(&pdev->dev, ap_apc);
-	}
+	of_node_put(emicen_node);
 
 	ret = of_property_read_u32(emimpu_node, "bypass", &bypass);
 	if (ret)
 		bypass = 0;
 	pr_info("bypass == %d\n ", bypass);
 
-	emimpu_irq = irq_of_parse_and_map(emimpu_node, 0);
-	ret = request_irq(emimpu_irq, (irq_handler_t)emimpu_violation_irq,
-		IRQF_TRIGGER_NONE, "emimpu", &emimpu_drv);
+	emimpu_dev_ptr->irq = irq_of_parse_and_map(emimpu_node, 0);
+	if (!emimpu_dev_ptr->irq) {
+		pr_info("%s: fail to map irq\n", __func__);
+		return -EINVAL;
+	}
+	ret = devm_request_irq(&pdev->dev, emimpu_dev_ptr->irq,
+		emimpu_violation_irq, IRQF_TRIGGER_NONE, "emimpu",
+		emimpu_dev_ptr);
 	if (ret) {
 		pr_info("%s: fail to request irq\n", __func__);
-		return -EINVAL;
+		return ret;
 	}
 
 	ret = of_property_read_u32(emimpu_node, "slverr", &slverr);
 	if (!ret && slverr)
-		for (i = 0; i < emimpu_dev_ptr->domain_cnt; i++)
+		for (i = 0; i < emimpu_dev_ptr->domain_cnt; i++) {
 			arm_smccc_smc(MTK_SIP_EMIMPU_CONTROL, MTK_EMIMPU_SLVERR,
 				i, 0, 0, 0, 0, 0, &smc_res);
+			if ((long)smc_res.a0 < 0)
+				pr_err("%s: firmware rejected slverr for domain %u: %ld\n",
+					__func__, i, (long)smc_res.a0);
+		}
 
+	/* build the AP region on private state, it is programmed once published */
+	ret = of_property_read_u32(emimpu_node, "ap_region", &ap_region);
+	if (ret) {
+		pr_info("%s: no ap_region\n", __func__);
+	} else {
+		ap_apc = devm_kmalloc_array(&pdev->dev,
+			emimpu_dev_ptr->domain_cnt, sizeof(unsigned int), GFP_KERNEL);
+		if (!ap_apc)
+			return -ENOMEM;
+		ret = of_property_read_u32_array(emimpu_node, "ap_apc",
+			ap_apc, emimpu_dev_ptr->domain_cnt);
+		if (ret) {
+			pr_info("%s: fail to get ap_apc\n", __func__);
+			return -EINVAL;
+		}
+
+		rg_info = kzalloc(sizeof(struct emimpu_region_t), GFP_KERNEL);
+		if (!rg_info)
+			return -ENOMEM;
+		if (emimpu_init_region(emimpu_dev_ptr, rg_info, ap_region)) {
+			pr_info("%s: fail to init the AP region\n", __func__);
+			kfree(rg_info);
+			return -EINVAL;
+		}
+		mtk_emimpu_set_addr(rg_info,
+			emimpu_dev_ptr->dram_start, emimpu_dev_ptr->dram_end);
+		for (i = 0; i < emimpu_dev_ptr->domain_cnt; i++)
+			if (ap_apc[i] != MTK_EMIMPU_FORBIDDEN)
+				rg_info->apc[i] = ap_apc[i] & 0x7;
+		mtk_emimpu_lock_region(rg_info, MTK_EMIMPU_LOCK);
+		devm_kfree(&pdev->dev, ap_apc);
+		emimpu_dev_ptr->ap_rg_info = rg_info;
+	}
 
 	ret = driver_create_file(&emimpu_drv.driver,
 		&driver_attr_emimpu_ctrl);
-	if (ret)
+	if (ret) {
 		pr_info("%s: fail to create emimpu_ctrl\n", __func__);
+		if (emimpu_dev_ptr->ap_rg_info) {
+			mtk_emimpu_free_region(emimpu_dev_ptr->ap_rg_info);
+			kfree(emimpu_dev_ptr->ap_rg_info);
+		}
+		return ret;
+	}
 
-	return ret;
+	/* setup is complete: publish, then program the AP region */
+	platform_set_drvdata(pdev, emimpu_dev_ptr);
+	emimpu_pdev = pdev;
+	emimpu_ap_region_init();
+
+	return 0;
 }
 
 static int __init emimpu_drv_init(void)
@@ -1159,8 +1309,6 @@ static int __init emimpu_drv_init(void)
 		pr_info("%s: init fail, ret 0x%x\n", __func__, ret);
 		return ret;
 	}
-
-	emimpu_ap_region_init();
 
 	return ret;
 }

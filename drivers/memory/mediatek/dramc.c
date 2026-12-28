@@ -205,38 +205,21 @@ static DRIVER_ATTR_RO(dram_data_rate);
 static DRIVER_ATTR_RO(binning_test);
 static DRIVER_ATTR_RO(dram_type);
 
-static int dramc_probe(struct platform_device *pdev)
+#define DRAMC_MAX_CH_CNT	4
+#define DRAMC_MAX_RK_CNT	4
+#define DRAMC_MAX_MR_CNT	16
+
+static void dramc_vdram2_disable(void *data)
+{
+	regulator_disable(data);
+}
+
+/* DRAM info the LK fills in to the dramc node */
+static int dramc_dt_info_init(struct platform_device *pdev,
+	struct dramc_dev_t *dramc_dev_ptr)
 {
 	struct device_node *dramc_node = pdev->dev.of_node;
-	struct dramc_dev_t *dramc_dev_ptr;
-	unsigned int vdram2_enable;
-	unsigned int mr4_version;
-	unsigned int fmeter_version;
-	unsigned int fmeter_sub_version;
-	struct resource *res;
-	unsigned int i, size, retval;
 	int ret;
-
-	pr_info("%s: module probe.\n", __func__);
-	dramc_dev_ptr = devm_kmalloc(&pdev->dev,
-		sizeof(struct dramc_dev_t), GFP_KERNEL);
-
-	if (!dramc_dev_ptr)
-		return -ENOMEM;
-
-	ret = of_property_read_u32(dramc_node,
-		"dram_type", &(dramc_dev_ptr->dram_type));
-	if (ret) {
-		pr_info("%s: get dram_type fail\n", __func__);
-		return -EINVAL;
-	}
-
-	ret = of_property_read_u32(dramc_node,
-		"support_ch_cnt", &(dramc_dev_ptr->support_ch_cnt));
-	if (ret) {
-		pr_info("%s: get support_ch_cnt fail\n", __func__);
-		return -EINVAL;
-	}
 
 	ret = of_property_read_u32(dramc_node,
 		"ch_cnt", &(dramc_dev_ptr->ch_cnt));
@@ -256,6 +239,164 @@ static int dramc_probe(struct platform_device *pdev)
 		"mr_cnt", &(dramc_dev_ptr->mr_cnt));
 	if (ret) {
 		pr_info("%s: get mr_cnt fail\n", __func__);
+		return -EINVAL;
+	}
+
+	if (!dramc_dev_ptr->rk_cnt || dramc_dev_ptr->rk_cnt > DRAMC_MAX_RK_CNT ||
+	    !dramc_dev_ptr->mr_cnt || dramc_dev_ptr->mr_cnt > DRAMC_MAX_MR_CNT) {
+		pr_info("%s: bad rk_cnt %u or mr_cnt %u\n", __func__,
+			dramc_dev_ptr->rk_cnt, dramc_dev_ptr->mr_cnt);
+		return -EINVAL;
+	}
+
+	dramc_dev_ptr->rk_size = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->rk_cnt, sizeof(unsigned int), GFP_KERNEL);
+	if (!(dramc_dev_ptr->rk_size))
+		return -ENOMEM;
+	ret = of_property_read_u32_array(dramc_node,
+		"rk_size", dramc_dev_ptr->rk_size, dramc_dev_ptr->rk_cnt);
+	if (ret) {
+		pr_info("%s: get rk_size fail\n", __func__);
+		return -EINVAL;
+	}
+
+	dramc_dev_ptr->mr_info_ptr = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->mr_cnt, sizeof(struct mr_info_t), GFP_KERNEL);
+	if (!(dramc_dev_ptr->mr_info_ptr))
+		return -ENOMEM;
+	ret = of_property_read_u32_array(dramc_node, "mr",
+		(unsigned int *)dramc_dev_ptr->mr_info_ptr,
+		dramc_dev_ptr->mr_cnt *
+		(sizeof(struct mr_info_t) / sizeof(unsigned int)));
+	if (ret) {
+		pr_info("%s: get mr_info fail\n", __func__);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+/*
+ * LKs older than this driver (selene's, for one) leave the dramc node alone.
+ * They publish the DRAM info only as the legacy emi_info,* properties of the
+ * "mediatek,emi" node, which is what the 4.19 emi_ctrl driver read:
+ *   emi_info,dram_type  bits [3:0] type (1 LPDDR3, 2 LPDDR4, 3 LPDDR4X),
+ *                       bits [31:24] MR5, the vendor ID
+ *   emi_info,ch_num, emi_info,rk_num
+ *   emi_info,rank_size  per rank, in 128 MB units (kept as is in rk_size,
+ *                       which nothing reads back)
+ * What is fixed for the SoC and the board (support_ch_cnt, freq_cnt,
+ * freq_step) still comes from the dramc node itself.
+ */
+static int dramc_legacy_info_init(struct platform_device *pdev,
+	struct dramc_dev_t *dramc_dev_ptr)
+{
+	static const unsigned int legacy_type[] = {
+		[1] = TYPE_LPDDR3,
+		[2] = TYPE_LPDDR4,
+		[3] = TYPE_LPDDR4X,
+	};
+	struct device_node *emi_node;
+	unsigned int emi_type;
+	int ret;
+
+	emi_node = of_find_compatible_node(NULL, NULL, "mediatek,emi");
+	if (!emi_node) {
+		pr_info("%s: get dram_type fail\n", __func__);
+		return -EINVAL;
+	}
+
+	ret = of_property_read_u32(emi_node, "emi_info,dram_type", &emi_type);
+	if (ret || (emi_type & 0xF) >= ARRAY_SIZE(legacy_type) ||
+		!legacy_type[emi_type & 0xF]) {
+		pr_info("%s: get dram_type fail\n", __func__);
+		ret = -EINVAL;
+		goto out;
+	}
+	dramc_dev_ptr->dram_type = legacy_type[emi_type & 0xF];
+
+	ret = of_property_read_u32(emi_node,
+		"emi_info,ch_num", &(dramc_dev_ptr->ch_cnt));
+	if (!ret)
+		ret = of_property_read_u32(emi_node,
+			"emi_info,rk_num", &(dramc_dev_ptr->rk_cnt));
+	if (ret || !dramc_dev_ptr->rk_cnt ||
+	    dramc_dev_ptr->rk_cnt > DRAMC_MAX_RK_CNT) {
+		pr_info("%s: get ch_cnt/rk_cnt fail\n", __func__);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	dramc_dev_ptr->rk_size = devm_kcalloc(&pdev->dev,
+		dramc_dev_ptr->rk_cnt, sizeof(unsigned int), GFP_KERNEL);
+	if (!(dramc_dev_ptr->rk_size)) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	ret = of_property_read_u32_array(emi_node, "emi_info,rank_size",
+		dramc_dev_ptr->rk_size, dramc_dev_ptr->rk_cnt);
+	if (ret) {
+		pr_info("%s: get rk_size fail\n", __func__);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	dramc_dev_ptr->mr_cnt = 1;
+	dramc_dev_ptr->mr_info_ptr = devm_kmalloc(&pdev->dev,
+		sizeof(struct mr_info_t), GFP_KERNEL);
+	if (!(dramc_dev_ptr->mr_info_ptr)) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	dramc_dev_ptr->mr_info_ptr[0].mr_index = 5;
+	dramc_dev_ptr->mr_info_ptr[0].mr_value = (emi_type >> 24) & 0xFF;
+
+	pr_info("%s: using the legacy emi_info from the LK\n", __func__);
+out:
+	of_node_put(emi_node);
+	return ret;
+}
+
+static int dramc_probe(struct platform_device *pdev)
+{
+	struct device_node *dramc_node = pdev->dev.of_node;
+	struct dramc_dev_t *dramc_dev_ptr;
+	unsigned int vdram2_enable;
+	unsigned int mr4_version;
+	unsigned int fmeter_version;
+	unsigned int fmeter_sub_version;
+	struct resource *res;
+	unsigned int i, retval;
+	int ret;
+
+	pr_info("%s: module probe.\n", __func__);
+	dramc_dev_ptr = devm_kzalloc(&pdev->dev,
+		sizeof(struct dramc_dev_t), GFP_KERNEL);
+
+	if (!dramc_dev_ptr)
+		return -ENOMEM;
+
+	ret = of_property_read_u32(dramc_node,
+		"dram_type", &(dramc_dev_ptr->dram_type));
+	if (!ret)
+		ret = dramc_dt_info_init(pdev, dramc_dev_ptr);
+	else
+		ret = dramc_legacy_info_init(pdev, dramc_dev_ptr);
+	if (ret)
+		return ret;
+
+	ret = of_property_read_u32(dramc_node,
+		"support_ch_cnt", &(dramc_dev_ptr->support_ch_cnt));
+	if (ret) {
+		pr_info("%s: get support_ch_cnt fail\n", __func__);
+		return -EINVAL;
+	}
+	if (!dramc_dev_ptr->support_ch_cnt ||
+	    dramc_dev_ptr->support_ch_cnt > DRAMC_MAX_CH_CNT ||
+	    !dramc_dev_ptr->ch_cnt ||
+	    dramc_dev_ptr->ch_cnt > dramc_dev_ptr->support_ch_cnt) {
+		pr_info("%s: bad ch_cnt %u (support_ch_cnt %u)\n", __func__,
+			dramc_dev_ptr->ch_cnt, dramc_dev_ptr->support_ch_cnt);
 		return -EINVAL;
 	}
 
@@ -304,45 +445,30 @@ static int dramc_probe(struct platform_device *pdev)
 			retval = regulator_enable(reg_vdram2);
 			if (retval < 0) {
 				pr_info("regulator_enable vdram2 failed: %d\n", retval);
+				reg_vdram2 = NULL;
 				return -EINVAL;
 			}
+			/* drop the enable again if a later step fails */
+			ret = devm_add_action_or_reset(&pdev->dev,
+				dramc_vdram2_disable, reg_vdram2);
+			if (ret)
+				return ret;
 		} else {
+			ret = PTR_ERR(reg_vdram2);
 			pr_info("devm_regulator_get_optional vdram2 failed\n");
 			reg_vdram2 = NULL;
-			return -EINVAL;
+			return ret == -EPROBE_DEFER ? ret : -EINVAL;
 		}
 		pr_info("regulator_enable vdram2 success: %d\n", retval);
 	}
 
-	size = sizeof(unsigned int) * dramc_dev_ptr->rk_cnt;
-	dramc_dev_ptr->rk_size = devm_kmalloc(&pdev->dev, size, GFP_KERNEL);
-	if (!(dramc_dev_ptr->rk_size))
-		return -ENOMEM;
-	ret = of_property_read_u32_array(dramc_node,
-		"rk_size", dramc_dev_ptr->rk_size, dramc_dev_ptr->rk_cnt);
-	if (ret) {
-		pr_info("%s: get rk_size fail\n", __func__);
-		return -EINVAL;
-	}
-
-	size = sizeof(struct mr_info_t) * dramc_dev_ptr->mr_cnt;
-	dramc_dev_ptr->mr_info_ptr = devm_kmalloc(&pdev->dev,
-		size, GFP_KERNEL);
-	if (!(dramc_dev_ptr->mr_info_ptr))
-		return -ENOMEM;
-	ret = of_property_read_u32_array(dramc_node, "mr",
-		(unsigned int *)dramc_dev_ptr->mr_info_ptr, size >> 2);
-	if (ret) {
-		pr_info("%s: get mr_info fail\n", __func__);
-		return -EINVAL;
-	}
 	for (i = 0; i < dramc_dev_ptr->mr_cnt; i++)
 		pr_info("%s: mr%d(%x)\n", __func__,
 			dramc_dev_ptr->mr_info_ptr[i].mr_index,
 			dramc_dev_ptr->mr_info_ptr[i].mr_value);
 
-	size = sizeof(unsigned int) * dramc_dev_ptr->freq_cnt;
-	dramc_dev_ptr->freq_step = devm_kmalloc(&pdev->dev, size, GFP_KERNEL);
+	dramc_dev_ptr->freq_step = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->freq_cnt, sizeof(unsigned int), GFP_KERNEL);
 	if (!(dramc_dev_ptr->freq_step))
 		return -ENOMEM;
 	ret = of_property_read_u32_array(dramc_node, "freq_step",
@@ -352,28 +478,27 @@ static int dramc_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	dramc_dev_ptr->sleep_base = of_iomap(dramc_node,
-		dramc_dev_ptr->support_ch_cnt * 4);
+	dramc_dev_ptr->sleep_base = devm_of_iomap(&pdev->dev, dramc_node,
+		dramc_dev_ptr->support_ch_cnt * 4, NULL);
 	if (IS_ERR(dramc_dev_ptr->sleep_base)) {
 		pr_info("%s: unable to map sleep base\n", __func__);
 		return -EINVAL;
 	}
 
-	size = sizeof(phys_addr_t) * dramc_dev_ptr->support_ch_cnt;
-	dramc_dev_ptr->dramc_chn_base_ao = devm_kmalloc(&pdev->dev,
-		size, GFP_KERNEL);
+	dramc_dev_ptr->dramc_chn_base_ao = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->support_ch_cnt, sizeof(phys_addr_t), GFP_KERNEL);
 	if (!(dramc_dev_ptr->dramc_chn_base_ao))
 		return -ENOMEM;
-	dramc_dev_ptr->dramc_chn_base_nao = devm_kmalloc(&pdev->dev,
-		size, GFP_KERNEL);
+	dramc_dev_ptr->dramc_chn_base_nao = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->support_ch_cnt, sizeof(phys_addr_t), GFP_KERNEL);
 	if (!(dramc_dev_ptr->dramc_chn_base_nao))
 		return -ENOMEM;
-	dramc_dev_ptr->ddrphy_chn_base_ao = devm_kmalloc(&pdev->dev,
-		size, GFP_KERNEL);
+	dramc_dev_ptr->ddrphy_chn_base_ao = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->support_ch_cnt, sizeof(phys_addr_t), GFP_KERNEL);
 	if (!(dramc_dev_ptr->ddrphy_chn_base_ao))
 		return -ENOMEM;
-	dramc_dev_ptr->ddrphy_chn_base_nao = devm_kmalloc(&pdev->dev,
-		size, GFP_KERNEL);
+	dramc_dev_ptr->ddrphy_chn_base_nao = devm_kmalloc_array(&pdev->dev,
+		dramc_dev_ptr->support_ch_cnt, sizeof(phys_addr_t), GFP_KERNEL);
 	if (!(dramc_dev_ptr->ddrphy_chn_base_nao))
 		return -ENOMEM;
 
