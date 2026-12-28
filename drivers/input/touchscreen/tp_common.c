@@ -72,7 +72,14 @@ static void __exit tp_common_exit(void)
 	kobject_put(touchpanel_kobj);
 }
 
+/* Built-in touch drivers probe at device_initcall, before a plain
+ * module_init would create the kobject.
+ */
+#if IS_BUILTIN(CONFIG_TOUCHSCREEN_TP_COMMON)
+subsys_initcall(tp_common_init);
+#else
 module_init(tp_common_init);
+#endif
 module_exit(tp_common_exit);
 MODULE_DESCRIPTION("Xiaomi touchpanel common sysfs helper");
 MODULE_LICENSE("GPL");
