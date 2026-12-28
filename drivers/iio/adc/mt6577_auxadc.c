@@ -493,8 +493,12 @@ static int mt6577_auxadc_probe(struct platform_device *pdev)
 
 	adc_clk_rate = clk_get_rate(adc_dev->adc_clk);
 	if (!adc_clk_rate) {
-		ret = -EINVAL;
-		dev_err(&pdev->dev, "null clock rate\n");
+		/*
+		 * infracfg_ao registers before topckgen on this SoC: the gate's
+		 * f_f26m_ck parent is still an orphan (rate 0) here. Retry later.
+		 */
+		ret = -EPROBE_DEFER;
+		dev_dbg(&pdev->dev, "null clock rate, deferring\n");
 		goto err_disable_clk;
 	}
 

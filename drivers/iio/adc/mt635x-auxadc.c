@@ -1119,7 +1119,7 @@ static int mt6358_batadc_cali(struct mt635x_auxadc_device *adc_dev,
 			g_GAIN_AUX, g_GAIN_BGRL, g_GAIN_BGRH,
 			g_TEMP_L_CALI, g_TEMP_H_CALI);
 	} else
-		pr_info("vbat_out_old=%d, vthr=%d, T_curr=%d, vbat_out=%d\n",
+		pr_debug("vbat_out_old=%d, vthr=%d, T_curr=%d, vbat_out=%d\n",
 			vbat_out_old, vthr, T_curr, vbat_out);
 
 	if (precision_factor > 1)
