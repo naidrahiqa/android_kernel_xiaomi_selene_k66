@@ -1781,8 +1781,7 @@ return:
 	Executive outcomes. 0---succeed. negative---failed
 *******************************************************/
 /*K19A coad for HQ-147450 by feiwen at 2021/7/23 start*/
-int is_nvt;
-EXPORT_SYMBOL_GPL(is_nvt);
+extern int is_nvt; /* tp_common.ko */
 /*K19A coad for HQ-147450 by feiwen at 2021/7/23 end*/
 static int32_t nvt_ts_probe(struct spi_device *client)
 {
