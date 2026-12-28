@@ -46,11 +46,12 @@ void mt_ppm_sysboost_set_freq_limit(enum ppm_sysboost_user user,
 }
 #endif
 
-/* Connectivity WMT thermal sensor is deferred with the connectivity stack. */
+#if !IS_ENABLED(CONFIG_MTK_COMBO)
 int mtk_wcn_cmb_stub_query_ctrl(void)
 {
 	return -1;
 }
+#endif
 
 /* IRQ dump helper lives in the deferred AEE/hangdet stack. */
 #if !IS_ENABLED(CONFIG_MTK_AEE_FEATURE) && !IS_ENABLED(CONFIG_MTK_IRQ_DBG)
