@@ -64,6 +64,15 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/misc/mediatek/clkbuf/clkbuf",
     "drivers/memory/mediatek/mtk_dramc",
     "drivers/misc/mediatek/mmp/src/mmprofile",
+    "sound/soc/codecs/snd-soc-mt6358",
+    "sound/soc/codecs/mt6358-accdet",
+    "sound/soc/codecs/fs1815n/snd-soc-fsm",
+    "sound/soc/codecs/aw87559/snd-soc-aw87559",
+    "sound/soc/mediatek/common/snd-soc-mtk-common",
+    "sound/soc/mediatek/common/mtk-afe-external",
+    "sound/soc/mediatek/common/mtk-sp-spk-amp",
+    "sound/soc/mediatek/mt6768/snd-soc-mt6768-afe",
+    "sound/soc/mediatek/mt6768/mt6768-mt6358",
 ]
 REQUIRED_KERNEL_SYMBOLS = [
     "mtk_drm_probe",
@@ -81,6 +90,10 @@ REQUIRED_KERNEL_SYMBOLS = [
     "selene_reverse_probe",
     "mtk_dvfsrc_send_request",
     "dvfsrc_get_required_opp_peak_bw_legacy",
+    "mtk_afe_pcm_open",
+    "mt6358_accdet_init",
+    "mt6358_accdet_late_init",
+    "mt6768_mt6358_init",
 ]
 DEVICE_PREFIX = "kernel_device_modules-6.6/"
 # gzvm.ko must not reach the monolithic package: its probe issues an HVC that
