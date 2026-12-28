@@ -2784,6 +2784,130 @@ static long rpmb_ioctl_ufs(struct file *pfile, unsigned int cmd, unsigned long a
 
 
 #if IS_ENABLED(CONFIG_DEVICE_MODULES_MMC_MTK_PRO)
+#if IS_ENABLED(CONFIG_MICROTRUST_TEE_SUPPORT)
+/*
+ * Microtrust (soter) RPMB interface. teei_daemon passes whole RPMB frames
+ * built by the secure OS: a little-endian u32 length followed by the frames.
+ */
+#define RPMB_IOCTL_SOTER_WRITE_DATA	5
+#define RPMB_IOCTL_SOTER_READ_DATA	6
+#define RPMB_IOCTL_SOTER_GET_CNT	7
+#define RPMB_IOCTL_SOTER_GET_WR_SIZE	8
+
+#define RPMB_SOTER_BUFF_SIZE	(1024 * 24)
+#define RPMB_ONE_FRAME_SIZE	512
+
+static unsigned char rpmb_soter_buf[RPMB_SOTER_BUFF_SIZE];
+static DEFINE_MUTEX(rpmb_soter_lock);
+
+static int ut_rpmb_req_get_wc(struct mmc_card *card, unsigned int *wc)
+{
+	struct emmc_rpmb_req rpmb_req;
+	struct s_rpmb rpmb_frame;
+	u8 nonce[RPMB_SZ_NONCE];
+	u16 type = RPMB_GET_WRITE_COUNTER;
+	int ret;
+
+	memset(&rpmb_req, 0, sizeof(rpmb_req));
+	memset(&rpmb_frame, 0, sizeof(rpmb_frame));
+	get_random_bytes(nonce, RPMB_SZ_NONCE);
+
+	rpmb_req.type = type;
+	rpmb_req.blk_cnt = 1;
+	rpmb_req.data_frame = (u8 *)&rpmb_frame;
+	rpmb_frame.request = cpu_to_be16(type);
+	memcpy(rpmb_frame.nonce, nonce, RPMB_SZ_NONCE);
+
+	ret = emmc_rpmb_req_handle(card, &rpmb_req);
+	if (ret) {
+		MSG(ERR, "%s, emmc_rpmb_req_handle IO error (%x)\n",
+			__func__, ret);
+		return ret;
+	}
+	if (memcmp(nonce, rpmb_frame.nonce, RPMB_SZ_NONCE)) {
+		MSG(ERR, "%s, nonce compare error\n", __func__);
+		return RPMB_NONCE_ERROR;
+	}
+	if (rpmb_frame.result) {
+		MSG(ERR, "%s, result error (%x)\n", __func__,
+			be16_to_cpu(rpmb_frame.result));
+		return be16_to_cpu(rpmb_frame.result);
+	}
+	*wc = be32_to_cpu(rpmb_frame.write_counter);
+
+	return 0;
+}
+
+static int ut_rpmb_req_frames(struct mmc_card *card, u16 type, u8 *frames,
+			      u32 blk_cnt)
+{
+	struct emmc_rpmb_req rpmb_req;
+	int ret;
+
+	memset(&rpmb_req, 0, sizeof(rpmb_req));
+	rpmb_req.type = type;
+	rpmb_req.blk_cnt = blk_cnt;
+	rpmb_req.data_frame = frames;
+
+	ret = emmc_rpmb_req_handle(card, &rpmb_req);
+	if (ret)
+		MSG(ERR, "%s, emmc_rpmb_req_handle IO error (%x)\n",
+			__func__, ret);
+
+	return ret;
+}
+
+static long rpmb_ioctl_soter_emmc(struct mmc_card *card, unsigned int cmd,
+				  unsigned long arg)
+{
+	void __user *uarg = (void __user *)arg;
+	u32 size, val;
+	long ret;
+
+	switch (cmd) {
+	case RPMB_IOCTL_SOTER_WRITE_DATA:
+	case RPMB_IOCTL_SOTER_READ_DATA:
+		if (get_user(size, (u32 __user *)uarg))
+			return -EFAULT;
+		size = le32_to_cpu((__force __le32)size);
+		if (size > RPMB_SOTER_BUFF_SIZE - 4 ||
+		    size % RPMB_ONE_FRAME_SIZE)
+			return -EINVAL;
+
+		mutex_lock(&rpmb_soter_lock);
+		if (copy_from_user(rpmb_soter_buf, uarg, 4 + size)) {
+			ret = -EFAULT;
+			goto unlock;
+		}
+		ret = ut_rpmb_req_frames(card,
+				cmd == RPMB_IOCTL_SOTER_WRITE_DATA ?
+				RPMB_WRITE_DATA : RPMB_READ_DATA,
+				rpmb_soter_buf + 4, size / RPMB_ONE_FRAME_SIZE);
+		if (!ret && copy_to_user(uarg, rpmb_soter_buf, 4 + size))
+			ret = -EFAULT;
+unlock:
+		memset(rpmb_soter_buf, 0, sizeof(rpmb_soter_buf));
+		mutex_unlock(&rpmb_soter_lock);
+		return ret;
+
+	case RPMB_IOCTL_SOTER_GET_CNT:
+		ret = ut_rpmb_req_get_wc(card, &val);
+		if (ret)
+			return ret;
+		break;
+
+	case RPMB_IOCTL_SOTER_GET_WR_SIZE:
+		val = card->ext_csd.rel_sectors;
+		break;
+
+	default:
+		return -ENOTTY;
+	}
+
+	return put_user(val, (u32 __user *)uarg) ? -EFAULT : 0;
+}
+#endif /* CONFIG_MICROTRUST_TEE_SUPPORT */
+
 long rpmb_ioctl_emmc(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct mmc_host *mmc = mtk_mmc_host[0];
@@ -2797,6 +2921,12 @@ long rpmb_ioctl_emmc(struct file *file, unsigned int cmd, unsigned long arg)
 		return -EFAULT;
 
 	card = mmc->card;
+
+#if IS_ENABLED(CONFIG_MICROTRUST_TEE_SUPPORT)
+	if (cmd >= RPMB_IOCTL_SOTER_WRITE_DATA &&
+	    cmd <= RPMB_IOCTL_SOTER_GET_WR_SIZE)
+		return rpmb_ioctl_soter_emmc(card, cmd, arg);
+#endif
 
 	err = copy_from_user(&param, (void *)arg, sizeof(param));
 	if (err) {
