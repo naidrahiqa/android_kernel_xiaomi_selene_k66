@@ -16,6 +16,28 @@
 #if !defined(FPGA_EARLY_PORTING)
 #include <mtk_idle.h>
 #include <mtk_spm_resource_req.h>
+
+/*
+ * Monolithic Selene keeps the AEE/SPM idle framework off. The AFE only needs
+ * these as resource-vote hooks; without deep idle there is nothing to veto,
+ * so provide no-op weak fallbacks when the SPM driver is not built.
+ */
+#if !IS_ENABLED(CONFIG_MTK_SPM)
+int __weak mtk_idle_notifier_register(struct notifier_block *n)
+{
+	return 0;
+}
+
+int __weak RegisterConditionEnterSuspend(bool (*cb)(void))
+{
+	return 0;
+}
+
+bool __weak spm_resource_req(unsigned int user, unsigned int req_mask)
+{
+	return true;
+}
+#endif
 #endif
 
 static DEFINE_MUTEX(mutex_request_dram);
