@@ -19331,6 +19331,26 @@ static void mtk_crtc_get_event_name(struct mtk_drm_crtc *mtk_crtc, char *buf,
 		DDPPR_ERR("%s:%d snprintf failed\n", __func__, __LINE__);
 }
 
+/*
+ * The CRTC asks for every event any SoC may have, but a platform only lists
+ * the ones it has in "gce-event-names" (mt6768 has 12). Look the name up
+ * first and leave the missing ones at the same negative value
+ * cmdq_dev_get_event() would return, without its error message: the cmdq
+ * packet helpers reject such an event (>= CMDQ_EVENT_MAX as u16) anyway.
+ */
+static s32 mtk_crtc_get_gce_event(struct device *dev, const char *name)
+{
+	int index;
+
+	index = of_property_match_string(dev->of_node, "gce-event-names", name);
+	if (index < 0) {
+		DDPINFO("%s: no gce event %s\n", __func__, name);
+		return index;
+	}
+
+	return cmdq_dev_get_event(dev, name);
+}
+
 void mtk_crtc_update_gce_event(struct mtk_drm_crtc *mtk_crtc)
 {
 	char buf[50];
@@ -19340,7 +19360,7 @@ void mtk_crtc_update_gce_event(struct mtk_drm_crtc *mtk_crtc)
 	/* Load CRTC GCE event again after re-enable crtc */
 	for (i = 0; i < EVENT_TYPE_MAX; i++) {
 		mtk_crtc_get_event_name(mtk_crtc, buf, sizeof(buf), i);
-		mtk_crtc->gce_obj.event[i] = cmdq_dev_get_event(dev, buf);
+		mtk_crtc->gce_obj.event[i] = mtk_crtc_get_gce_event(dev, buf);
 	}
 }
 
@@ -19415,7 +19435,7 @@ static void mtk_crtc_init_gce_obj(struct drm_device *drm_dev,
 	/* Load CRTC GCE event */
 	for (i = 0; i < EVENT_TYPE_MAX; i++) {
 		mtk_crtc_get_event_name(mtk_crtc, buf, sizeof(buf), i);
-		mtk_crtc->gce_obj.event[i] = cmdq_dev_get_event(dev, buf);
+		mtk_crtc->gce_obj.event[i] = mtk_crtc_get_gce_event(dev, buf);
 	}
 
 	cmdq_buf = &(mtk_crtc->gce_obj.buf);
