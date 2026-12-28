@@ -49,8 +49,8 @@
 #define WDT_MODE_DUAL_EN	(1 << 6)
 #define WDT_MODE_KEY		0x22000000
 
-#if IS_ENABLED(CONFIG_GRT_HYPERVISOR)
 #define WDT_STATUS		0x0C
+#if IS_ENABLED(CONFIG_GRT_HYPERVISOR)
 #define WDT_STATUS_SWWDT_RST	(1 << 30)
 
 #define WDT_NONRST_REG		0x20
@@ -61,6 +61,15 @@
 
 #define WDT_SWSYSRST		0x18U
 #define WDT_SWSYS_RST_KEY	0x88000000
+
+#define WDT_LATCH_CTL2		0x48
+#define WDT_DFD_EN		(1 << 17)
+#define WDT_DFD_THERMAL1_DIS	(1 << 18)
+#define WDT_DFD_THERMAL2_DIS	(1 << 19)
+#define WDT_DFD_TIMEOUT_MASK	0x1FFFF
+#define WDT_LATCH_CTL2_KEY	0x95000000
+
+#define WDT_COUNTER		0x514
 
 #define DRV_NAME		"mtk-wdt"
 #define DRV_VERSION		"1.0"
@@ -82,6 +91,19 @@ struct mtk_wdt_dev {
 	struct task_struct *boot_kicker;
 };
 
+static void mtk_wdt_log_state(struct mtk_wdt_dev *mtk_wdt, const char *tag,
+			      u32 counter_before, u32 counter_after)
+{
+	void __iomem *wdt_base = mtk_wdt->wdt_base;
+
+	pr_info("[wdtk] %s counter=%08x->%08x mode=%08x len=%08x status=%08x latch2=%08x\n",
+		tag, counter_before, counter_after,
+		ioread32(wdt_base + WDT_MODE),
+		ioread32(wdt_base + WDT_LENGTH),
+		ioread32(wdt_base + WDT_STATUS),
+		ioread32(wdt_base + WDT_LATCH_CTL2));
+}
+
 /*
  * The Selene monolithic profile has no AEE hangdet wdtk threads and the GSI
  * watchdogd starts only after rw-system.sh finishes a long nvdata scan. Feed
@@ -92,15 +114,29 @@ static int mtk_wdt_boot_kicker(void *data)
 {
 	struct mtk_wdt_dev *mtk_wdt = data;
 	struct watchdog_device *wdt_dev = &mtk_wdt->wdt_dev;
+	void __iomem *wdt_base = mtk_wdt->wdt_base;
+
+	pr_info("[wdtk] boot_kicker started (interval=%dms)\n",
+		WDT_BOOT_KICK_MS);
 
 	while (!kthread_should_stop()) {
+		u32 before, after;
+
 		msleep(WDT_BOOT_KICK_MS);
 		if (kthread_should_stop())
 			break;
-		if (watchdog_active(wdt_dev))
+		if (watchdog_active(wdt_dev)) {
+			pr_info("[wdtk] boot_kicker stopped: userspace active\n");
 			break;
-		if (watchdog_hw_running(wdt_dev))
-			iowrite32(WDT_RST_RELOAD, mtk_wdt->wdt_base + WDT_RST);
+		}
+		if (!watchdog_hw_running(wdt_dev)) {
+			pr_info("[wdtk] boot_kicker stopped: hw not running\n");
+			break;
+		}
+		before = ioread32(wdt_base + WDT_COUNTER);
+		iowrite32(WDT_RST_RELOAD, wdt_base + WDT_RST);
+		after = ioread32(wdt_base + WDT_COUNTER);
+		mtk_wdt_log_state(mtk_wdt, "bootk", before, after);
 	}
 
 	return 0;
@@ -228,9 +264,13 @@ static int mtk_wdt_ping(struct watchdog_device *wdt_dev)
 {
 	struct mtk_wdt_dev *mtk_wdt = watchdog_get_drvdata(wdt_dev);
 	void __iomem *wdt_base = mtk_wdt->wdt_base;
+	u32 before, after;
 
+	before = ioread32(wdt_base + WDT_COUNTER);
 	iowrite32(WDT_RST_RELOAD, wdt_base + WDT_RST);
-	pr_info("[wdtk] kick watchdog\n");
+	after = ioread32(wdt_base + WDT_COUNTER);
+	pr_info("[wdtk] kick watchdog counter=%08x->%08x status=%08x\n",
+		before, after, ioread32(wdt_base + WDT_STATUS));
 
 	return 0;
 }
@@ -257,22 +297,69 @@ static int mtk_wdt_set_timeout(struct watchdog_device *wdt_dev,
 	reg = WDT_LENGTH_TIMEOUT((timeout - wdt_dev->pretimeout) << 6)
 			| WDT_LENGTH_KEY;
 	iowrite32(reg, wdt_base + WDT_LENGTH);
+	pr_info("[wdtk] set_timeout=%u pretimeout=%u len=%08x mode=%08x\n",
+		timeout, wdt_dev->pretimeout,
+		ioread32(wdt_base + WDT_LENGTH),
+		ioread32(wdt_base + WDT_MODE));
 
 	mtk_wdt_ping(wdt_dev);
 
 	return 0;
 }
 
-static void mtk_wdt_init(struct watchdog_device *wdt_dev)
+static void mtk_wdt_parse_dt(struct device_node *np,
+			     struct watchdog_device *wdt_dev)
+{
+	struct mtk_wdt_dev *mtk_wdt = watchdog_get_drvdata(wdt_dev);
+	void __iomem *wdt_base;
+	u32 reg, tmp, before, after, dfd_timeout = 0;
+	int ret;
+
+	if (!np || !mtk_wdt)
+		return;
+
+	ret = of_property_read_u32(np, "mediatek,rg_dfd_timeout",
+				   &dfd_timeout);
+	if (ret)
+		return;
+
+	wdt_base = mtk_wdt->wdt_base;
+	if (!wdt_base)
+		return;
+
+	tmp = dfd_timeout & WDT_DFD_TIMEOUT_MASK;
+	before = readl(wdt_base + WDT_LATCH_CTL2);
+	reg = before & ~(WDT_DFD_THERMAL2_DIS | WDT_DFD_TIMEOUT_MASK);
+	reg |= (WDT_DFD_EN | WDT_DFD_THERMAL1_DIS |
+		WDT_LATCH_CTL2_KEY | tmp);
+#if defined(CONFIG_MEDIATEK_DFD_DISABLE)
+	reg &= ~WDT_DFD_EN;
+#endif
+	writel(reg, wdt_base + WDT_LATCH_CTL2);
+	after = readl(wdt_base + WDT_LATCH_CTL2);
+	pr_info("[wdtk] dfd timeout=%u latch2=%08x->%08x\n",
+		dfd_timeout, before, after);
+}
+
+static void mtk_wdt_init(struct device_node *np, struct watchdog_device *wdt_dev)
 {
 	struct mtk_wdt_dev *mtk_wdt = watchdog_get_drvdata(wdt_dev);
 	void __iomem *wdt_base;
 
 	wdt_base = mtk_wdt->wdt_base;
 
+	mtk_wdt_log_state(mtk_wdt, "probe-before",
+			  ioread32(wdt_base + WDT_COUNTER),
+			  ioread32(wdt_base + WDT_COUNTER));
+
+	if (np)
+		mtk_wdt_parse_dt(np, wdt_dev);
+
 	if (readl(wdt_base + WDT_MODE) & WDT_MODE_EN) {
 		set_bit(WDOG_HW_RUNNING, &wdt_dev->status);
 		mtk_wdt_set_timeout(wdt_dev, wdt_dev->timeout);
+	} else {
+		pr_info("[wdtk] hardware watchdog not enabled at probe\n");
 	}
 }
 
@@ -439,7 +526,7 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 
 	watchdog_set_drvdata(&mtk_wdt->wdt_dev, mtk_wdt);
 
-	mtk_wdt_init(&mtk_wdt->wdt_dev);
+	mtk_wdt_init(pdev->dev.of_node, &mtk_wdt->wdt_dev);
 
 #if defined(CONFIG_MEDIATEK_WATCHDOG_STOP_ON_REBOOT)
 	watchdog_stop_on_reboot(&mtk_wdt->wdt_dev);
