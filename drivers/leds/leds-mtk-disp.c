@@ -26,9 +26,6 @@
 #undef pr_fmt
 #define pr_fmt(fmt) KBUILD_MODNAME " %s(%d) :" fmt, __func__, __LINE__
 
-extern int __weak mtk_drm_gateic_set_backlight(unsigned int level, char func);
-extern int __weak _gate_ic_backlight_set(unsigned int brightness);
-
 struct mt_leds_disp {
 	int num_leds;
 	struct mt_led_data leds[];
@@ -81,6 +78,16 @@ static int led_disp_probe(struct platform_device *pdev)
 	int count;
 
 	pr_info("probe begain +++");
+
+	/*
+	 * The connector id and the first brightness write need the DRM
+	 * device. A negative id means DRM has not bound yet: retry later
+	 * instead of registering a backlight that cannot reach the panel.
+	 */
+	if (mtk_drm_get_conn_obj_id_from_idx(0, 0) < 0) {
+		pr_info("drm device not ready, defer\n");
+		return -EPROBE_DEFER;
+	}
 
 	count = device_get_child_node_count(&pdev->dev);
 
@@ -161,11 +168,6 @@ static int __maybe_unused led_i2c_set(struct mt_led_data *mdev,
 	int version = mtk_drm_get_lcm_version();
 
 	pr_debug("set brightness %d, version:%d", brightness, version);
-	/* both providers are weak: the gate IC modules are not built on every board */
-	if (version == MTK_COMMON_LCM_DRV && mtk_drm_gateic_set_backlight)
-		return mtk_drm_gateic_set_backlight(brightness, 2);
-	else if (version == MTK_LEGACY_LCM_DRV && _gate_ic_backlight_set)
-		return _gate_ic_backlight_set(brightness);
 	pr_notice("%s, gate ic is not ready yet\n", __func__);
 	return 0;
 }
