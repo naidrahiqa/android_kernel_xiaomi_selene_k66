@@ -1885,6 +1885,18 @@ static int mtk_bm_probe(struct platform_device *pdev)
 	psy = devm_power_supply_get_by_phandle(&pdev->dev,
 								 "gauge1");
 
+	/*
+	 * The gauge may probe after us (it waits for its ADC channels). Without
+	 * it the manager disables itself and never registers the "battery"
+	 * power supply, so wait for the gauge instead.
+	 */
+	if (!psy || PTR_ERR(psy) == -EPROBE_DEFER) {
+		if (of_property_present(pdev->dev.of_node, "gauge1")) {
+			pr_info("[%s]gauge1 psy not ready, defer\n", __func__);
+			return -EPROBE_DEFER;
+		}
+	}
+
 	if (psy == NULL || IS_ERR(psy)) {
 		pr_err("[%s]can not get gauge1 psy\n", __func__);
 	} else {

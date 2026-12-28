@@ -224,7 +224,12 @@ int g_temperature[MAX_TABLE] = {
 #define RBAT_PULL_UP_R             61900
 #endif
 
-#define RBAT_PULL_UP_VOLT          1840
+/*
+ * The NTC pull-up hangs off VBIF28 (2.8 V), as in the 4.19 selene table.
+ * The MT6358 gauge cannot measure VBIF, so this value is what the
+ * temperature is computed against.
+ */
+#define RBAT_PULL_UP_VOLT          2800
 
 #define BIF_NTC_R 16000
 
