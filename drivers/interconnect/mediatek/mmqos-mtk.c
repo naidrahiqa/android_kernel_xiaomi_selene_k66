@@ -2024,7 +2024,8 @@ int mtk_mmqos_probe(struct platform_device *pdev)
 					"get icc_path fail:%s\n",
 					mmqos_desc->comm_icc_path_names[
 						MASK_8(node->id)]);
-				ret = -EINVAL;
+				ret = IS_ERR(comm_node->icc_path) ?
+					PTR_ERR(comm_node->icc_path) : -EINVAL;
 				goto err;
 			}
 			comm_node->icc_hrt_path = of_icc_get(&pdev->dev,
@@ -2035,7 +2036,8 @@ int mtk_mmqos_probe(struct platform_device *pdev)
 					"get icc_hrt_path fail:%s\n",
 					mmqos_desc->comm_icc_hrt_path_names[
 						MASK_8(node->id)]);
-				ret = -EINVAL;
+				ret = IS_ERR(comm_node->icc_hrt_path) ?
+					PTR_ERR(comm_node->icc_hrt_path) : -EINVAL;
 				goto err;
 			}
 			np = of_parse_phandle(pdev->dev.of_node,
