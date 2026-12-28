@@ -1999,7 +1999,7 @@ static int bq2589x_chg_get_property(struct power_supply *psy,
 	u32 vbus = 0;
 	struct bq2589x *bq = power_supply_get_drvdata(psy);
 
-	pr_info("psp=%d\n", psp);
+	pr_debug("psp=%d\n", psp);
 	switch (psp) {
 	case POWER_SUPPLY_PROP_MANUFACTURER:
 		if (bq->part_no == pn_data[PN_SC89890H])
@@ -2021,7 +2021,7 @@ static int bq2589x_chg_get_property(struct power_supply *psy,
 				val->intval = 0;
 			else
 				val->intval = 1;
-			pr_info("%s usb online(%d),pd(%d), vbus(%d)\n",
+			pr_debug("%s usb online(%d),pd(%d), vbus(%d)\n",
 				__func__, val->intval, bq->power_good, vbus);
 		} else
 			val->intval = bq->power_good;
@@ -2070,7 +2070,7 @@ static int bq2589x_chg_get_property(struct power_supply *psy,
 		val->intval = data;
 		break;
 	case POWER_SUPPLY_PROP_USB_TYPE:
-		pr_info("bq2589x:bq->psy_usb_type:%d\n", bq->psy_usb_type);
+		pr_debug("bq2589x:bq->psy_usb_type:%d\n", bq->psy_usb_type);
 		val->intval = bq->psy_usb_type;
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
@@ -2111,7 +2111,7 @@ static int bq2589x_chg_set_property(struct power_supply *psy,
 	int ret = 0;
 
 	struct bq2589x *bq = power_supply_get_drvdata(psy);
-	pr_info("psp=%d\n", psp);
+	pr_debug("psp=%d\n", psp);
 	switch (psp) {
 	case POWER_SUPPLY_PROP_ONLINE:
 		bq2589x_force_dpdm(bq);
