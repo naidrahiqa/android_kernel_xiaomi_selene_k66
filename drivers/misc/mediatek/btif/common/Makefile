@@ -15,10 +15,8 @@
 # If KERNELRELEASE is defined, we've been invoked from the
 # kernel build system and can use its language.
 ifneq ($(KERNELRELEASE),)
-	ccflags-y += -I$(src)/inc
-	ccflags-y += -I$(src)/plat_inc
-	ccflags-y += -I$(srctree)/drivers/misc/mediatek/btif/common/inc
-	ccflags-y += -I$(srctree)/drivers/misc/mediatek/btif/common/plat_inc
+	ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/btif/common/inc
+	ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/btif/common/plat_inc
 
 	obj-$(CONFIG_MTK_BTIF) += btif_drv.o
 	btif_drv-objs := mtk_btif.o mtk_btif_exp.o btif_dma_plat.o btif_plat.o
