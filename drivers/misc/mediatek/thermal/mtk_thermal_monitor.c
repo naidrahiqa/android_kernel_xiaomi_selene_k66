@@ -1491,6 +1491,11 @@ int tc1, int tc2, int passive_delay_jiffies, int polling_delay_jiffies){
 		goto error_tz;
 	}
 
+	/* Share the thermal class with the zones, as expected by mi_thermald. */
+	ret = mtk_xiaomi_thermal_init(tz->device.class);
+	if (ret)
+		pr_warn_ratelimited("thermal_message registration failed: %d\n", ret);
+
 	tzidx = mtk_thermal_get_tz_idx(type);
 
 	/* registered the last_temperature to local arra */
@@ -2085,7 +2090,6 @@ static int __init thermal_monitor_init(void)
 #if IS_ENABLED(CONFIG_MTK_THERMAL_BLK_NTC)
 		mtkts_blkntc_init();
 #endif
-		mtk_xiaomi_thermal_init();
 		return 0;
 }
 
