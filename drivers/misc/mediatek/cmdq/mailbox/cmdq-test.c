@@ -1762,6 +1762,11 @@ static const struct file_operations cmdq_test_fops = {
 extern void set_cmdq_client(void *client, uint32_t hwid);
 #endif
 
+static void cmdq_test_put_gce_dev(void *data)
+{
+	put_device(data);
+}
+
 static int cmdq_test_probe(struct platform_device *pdev)
 {
 	struct cmdq_test	*test;
@@ -1790,28 +1795,47 @@ static int cmdq_test_probe(struct platform_device *pdev)
 	of_node_put(np);
 	if (!np_pdev)
 		return -EINVAL;
+	/* test->gce.dev keeps the reference until the test device unbinds */
+	ret = devm_add_action_or_reset(&pdev->dev,
+		cmdq_test_put_gce_dev, &np_pdev->dev);
+	if (ret)
+		return ret;
 	test->gce.dev = &np_pdev->dev;
 
-	test->gce.va = of_iomap(np_pdev->dev.of_node, 0);
-	if (!test->gce.va)
-		return -EINVAL;
+	test->gce.va = devm_of_iomap(&pdev->dev, np_pdev->dev.of_node, 0, NULL);
+	if (IS_ERR(test->gce.va))
+		return PTR_ERR(test->gce.va);
 
 	ret = of_address_to_resource(np_pdev->dev.of_node, 0, &res);
 	if (ret)
 		return ret;
 	test->gce.pa = res.start;
 
-	test->gce.clk = devm_clk_get(&np_pdev->dev, "gce");
+	/*
+	 * Take the GCE clocks from the GCE node but manage them on the test
+	 * device. devm_clk_get() on np_pdev would attach devres to a device
+	 * whose driver may not be bound yet, and the core then refuses to
+	 * probe it ("Resources present before probing", -EBUSY).
+	 */
+	test->gce.clk = devm_get_clk_from_child(&pdev->dev,
+		np_pdev->dev.of_node, "gce");
 	if (IS_ERR(test->gce.clk)) {
-		cmdq_err("devm_clk_get gce clk failed:%ld",
-			PTR_ERR(test->gce.clk));
+		ret = PTR_ERR(test->gce.clk);
+		if (ret != -EPROBE_DEFER)
+			cmdq_err("devm_clk_get gce clk failed:%d", ret);
+		if (ret != -ENOENT)
+			return ret;
 		test->gce.clk = NULL;
 	}
 
-	test->gce.clk_timer = devm_clk_get(&np_pdev->dev, "gce-timer");
+	test->gce.clk_timer = devm_get_clk_from_child(&pdev->dev,
+		np_pdev->dev.of_node, "gce-timer");
 	if (IS_ERR(test->gce.clk_timer)) {
-		cmdq_err("devm_clk_get gce clk_timer failed:%ld",
-			PTR_ERR(test->gce.clk_timer));
+		ret = PTR_ERR(test->gce.clk_timer);
+		if (ret != -EPROBE_DEFER)
+			cmdq_err("devm_clk_get gce clk_timer failed:%d", ret);
+		if (ret != -ENOENT)
+			return ret;
 		test->gce.clk_timer = NULL;
 	}
 	cmdq_msg("gce dev:%p va:%p pa:%pa",
