@@ -2094,6 +2094,21 @@ transparent_hugepage=never";
 		reg = <0 0x10218000 0 0x1000>;
 	};
 
+	/*
+	 * The stock 4.19 LK writes emi_info,* (DRAM type, channels, ranks and
+	 * MR5) into the "mediatek,emi" node. The 6.6 drivers consume that
+	 * legacy info when the newer per-node properties are absent.
+	 */
+	emi@10219000 {
+		compatible = "mediatek,emi";
+		reg = <0 0x10219000 0 0x1000>, /* CEN EMI */
+			<0 0x10226000 0 0x1000>, /* MPU */
+			<0 0x1022d000 0 0x1000>, /* CH0 EMI */
+			<0 0x10235000 0 0x1000>, /* CH1 EMI */
+			<0 0x1020e000 0 0x1000>; /* dbg0 */
+		interrupts = <GIC_SPI 161 IRQ_TYPE_LEVEL_LOW>;
+	};
+
 	emichn: emichn@0x1022d000 {
 		compatible = "mediatek,mt6779-emichn",
 			     "mediatek,common-emichn";
@@ -2393,8 +2408,22 @@ transparent_hugepage=never";
 			<0x0da0 0x00000007 0>;
 		ckdiv4 = <0x0d18 0x08000000 27>,
 			<0x0d18 0x08000000 27>;
-		vdram2-enable = <1>;
-		vdram2-supply = <&mt_pmic_vdram2_ldo_reg>;
+		/*
+		 * Selene's LK leaves the newer DRAM properties out; type,
+		 * channels, ranks and MR5 come from the legacy emi_info,* on
+		 * the mediatek,emi node instead. These are fixed for the SoC
+		 * and this LPDDR4X (3600/2400/1534 shuffles of the 4.19
+		 * mt6768 dram_steps_freq table).
+		 */
+		support_ch_cnt = <2>;
+		freq_cnt = <3>;
+		freq_step = <3600 2400 1534>;
+		/*
+		 * VDRAM2 is always on, so do not take it as a consumer:
+		 * fw_devlink would hold the dramc probe until mt6358-regulator
+		 * loads, after dvfsrc-opp-mt6768 read the DRAM type and rate.
+		 */
+		vdram2-enable = <0>;
 	};
 
 	mdpsys_config: mdpsys_config@14000000 {
