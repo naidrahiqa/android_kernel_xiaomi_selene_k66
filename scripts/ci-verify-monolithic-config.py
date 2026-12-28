@@ -10,6 +10,21 @@ import sys
 
 # Boot-critical device-module symbols that must be linked into Image (all =y).
 BUILTIN_REQUIRED = {
+    "CONFIG_MTK_CONNSYS_DEDICATED_LOG_PATH": "y",
+    "CONFIG_MTK_MD_POWER_THROTTLING": "y",
+    "CONFIG_MTK_MDPM_LEGACY": "y",
+    "CONFIG_MTK_BTIF": "y",
+    "CONFIG_MTK_WIFI_PRODUCT": "y",
+    "CONFIG_MTK_COMBO_CHIP_CONSYS_6768": "y",
+    "CONFIG_MTK_COMBO": "y",
+    "CONFIG_MTK_CONN_LTE_IDC_SUPPORT": "y",
+    "CONFIG_MTK_CONN_MD": "y",
+    "CONFIG_MTK_NET_RPS": "y",
+    "CONFIG_MTK_NET_CCMNI": "y",
+    "CONFIG_MTK_ECCCI_C2K": "y",
+    "CONFIG_MTK_ECCCI_CLDMA": "y",
+    "CONFIG_MTK_ECCCI_DRIVER": "y",
+    "CONFIG_MTK_CCCI_DEVICES": "y",
     "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN": "y",
     "CONFIG_MATCH_XIAOMI": "y",
     "CONFIG_MATCH_XIAOMI_SELENE": "y",
@@ -281,16 +296,10 @@ DEFERRED_OFF = [
     "CONFIG_TRUSTONIC_TEE_SUPPORT",
     "CONFIG_RPMB_INTF_DEV",
     "CONFIG_RPMB_SIM",
-    "CONFIG_MTK_COMBO",
     "CONFIG_MTK_COMBO_WIFI",
     "CONFIG_MTK_COMBO_BT",
     "CONFIG_MTK_COMBO_GPS",
-    "CONFIG_MTK_COMBO_CHIP_CONSYS_6768",
-    "CONFIG_MTK_BTIF",
-    "CONFIG_MTK_CONN_MD",
     "CONFIG_MTK_CONN_SCP",
-    "CONFIG_MTK_CCCI_DEVICES",
-    "CONFIG_MTK_WIFI_PRODUCT",
     "CONFIG_VIDEO_MTK_ISP_IMGSYS",
     "CONFIG_MTK_APUSYS_SUPPORT",
     "CONFIG_CHARGER_SMB1351",
@@ -361,8 +370,8 @@ def validate(actual, device_syms):
         key for key, value in actual.items()
         if key.startswith("CONFIG_MTK_COMBO_CHIP_") and value in ("y", "m")
     )
-    if combo_chips:
-        errors.append(f"Connectivity combo chips must stay disabled: {combo_chips}")
+    if combo_chips != ["CONFIG_MTK_COMBO_CHIP_CONSYS_6768"]:
+        errors.append(f"Expected only MT6768 connectivity: {combo_chips}")
     if actual.get("CONFIG_MTK_EARLY_KLOG_PUBLISH", "n") != "n":
         errors.append("Unimplemented SRAM log publisher was enabled")
     if errors:

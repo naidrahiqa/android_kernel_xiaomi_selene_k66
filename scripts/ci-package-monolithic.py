@@ -12,6 +12,17 @@ import sys
 
 
 REQUIRED_BUILTIN_FRAGMENTS = [
+    "drivers/misc/mediatek/ccci_util/ccci_util_lib",
+    "drivers/misc/mediatek/ccmni/ccmni",
+    "drivers/misc/mediatek/rps/rps_perf",
+    "drivers/misc/mediatek/eccci/ccci_all",
+    "drivers/misc/mediatek/eccci/fsm/ccci_fsm_all",
+    "drivers/misc/mediatek/eccci/hif/ccci_hif_all",
+    "drivers/misc/mediatek/connectivity/connadp",
+    "drivers/misc/mediatek/btif/common/btif_drv",
+    "drivers/misc/mediatek/conn_md/conn_md_drv",
+    "drivers/misc/mediatek/power_throttling/mtk_md_power_throttling",
+    "drivers/misc/mediatek/mdpm_v1/mtk_mdpm_v1",
     "drivers/clk/mediatek/clk-mt6768",
     "drivers/clk/mediatek/clk-common",
     "drivers/pinctrl/mediatek/pinctrl-mt6768",
@@ -145,6 +156,18 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/misc/mediatek/sensor/1.0/sensorfusion/fusion",
 ]
 REQUIRED_KERNEL_SYMBOLS = [
+    "ccci_util_init",
+    "ccci_init",
+    "ccci_cldma_init",
+    "ccci_fsm_init",
+    "ccci_hif_init",
+    "ccmni_init",
+    "set_rps_map",
+    "mtk_wcn_cmb_stub_query_ctrl",
+    "hal_btif_hw_init",
+    "conn_md_init",
+    "md_power_throttling_driver_init",
+    "mdpm_module_init",
     "mtk_drm_probe",
     "msdc_drv_probe",
     "mtk_iommu_probe",

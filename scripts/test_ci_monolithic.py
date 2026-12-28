@@ -126,14 +126,14 @@ class MonolithicConfigTest(unittest.TestCase):
             ({**actual, "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN": "n"}, device_syms),
             ({**actual, "CONFIG_BACKLIGHT_LM3697": "m"}, device_syms),
             ({**actual, "CONFIG_SOME_DISABLED_DEVICE": "m"}, device_syms | {"SOME_DISABLED_DEVICE"}),
-            ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_6768": "y"}, device_syms),
+            ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_6893": "y"}, device_syms),
             ({**actual, "CONFIG_MTK_COMBO_CHIP_CONSYS_9999": "y"}, device_syms),
             ({**actual, "CONFIG_VIDEO_MTK_ISP_IMGSYS": "y"}, device_syms),
         ]
         for values, symbols in cases:
             with self.subTest(values={k: v for k, v in values.items() if k in (
                 "CONFIG_DEVICE_MODULES_ALLOW_BUILTIN", "CONFIG_BACKLIGHT_LM3697",
-                "CONFIG_SOME_DISABLED_DEVICE", "CONFIG_MTK_COMBO_CHIP_CONSYS_6768",
+                "CONFIG_SOME_DISABLED_DEVICE", "CONFIG_MTK_COMBO_CHIP_CONSYS_6893",
                 "CONFIG_MTK_COMBO_CHIP_CONSYS_9999", "CONFIG_VIDEO_MTK_ISP_IMGSYS")}):
                 with self.assertRaises(ValueError):
                     CONFIG.validate(values, symbols)
