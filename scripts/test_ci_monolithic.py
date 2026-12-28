@@ -181,10 +181,16 @@ class MonolithicPackageTest(unittest.TestCase):
             (out / "modules.builtin").write_text("kernel/drivers/foo/foo.ko\n")
             with self.assertRaisesRegex(ValueError, "no built-in device-module"):
                 PACKAGE.verify_monolithic_build(out, repo)
-            (out / "modules.builtin").write_text("\n".join(
+            valid_builtins = "\n".join(
                 f"kernel/kernel_device_modules-6.6/{fragment}.ko"
                 for fragment in PACKAGE.REQUIRED_BUILTIN_FRAGMENTS
-            ) + "\n")
+            ) + "\n"
+            (out / "modules.builtin").write_text(
+                valid_builtins + "kernel/drivers/virt/gzvm/gzvm.ko\n"
+            )
+            with self.assertRaisesRegex(ValueError, "Excluded modules"):
+                PACKAGE.verify_monolithic_build(out, repo)
+            (out / "modules.builtin").write_text(valid_builtins)
             stray = out / "kernel_device_modules-6.6/drivers/foo.ko"
             stray.parent.mkdir(parents=True)
             stray.write_bytes(b"fixture")
@@ -239,6 +245,89 @@ class MonolithicPackageTest(unittest.TestCase):
                     patch.object(PACKAGE, "modinfo", side_effect=info):
                 with self.assertRaisesRegex(ValueError, "non-base module"):
                     PACKAGE.package(workspace, Path(tmp2) / "dist")
+
+    def test_package_excludes_gzvm_and_its_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            self._out_fixture(workspace)
+            version = "6.6-test-dirty"
+            root = workspace / "staging/lib/modules" / version
+            for rel in ("kernel/drivers/test/gki.ko",
+                        "kernel/drivers/virt/gzvm/gzvm.ko"):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(f"fixture {rel}".encode())
+            (root / "modules.dep").write_text(
+                "kernel/drivers/test/gki.ko:\n"
+                "kernel/drivers/virt/gzvm/gzvm.ko:\n"
+            )
+            (root / "modules.order").write_text(
+                "kernel/drivers/test/gki.ko\n"
+                "kernel/drivers/virt/gzvm/gzvm.ko\n"
+            )
+            (root / "modules.alias").write_text(
+                "alias test:gki gki\n"
+                "alias test:gzvm gzvm\n"
+            )
+            (root / "modules.softdep").write_text("")
+            (root / "modules.builtin").write_text("")
+            (root / "modules.builtin.modinfo").write_text("")
+
+            def info(path, field):
+                if field == "name":
+                    return path.stem
+                if field == "vermagic":
+                    return f"{version} SMP mod_unload modversions aarch64"
+                return ""
+
+            with patch.object(PACKAGE, "modinfo", side_effect=info):
+                PACKAGE.package(workspace)
+            dist = workspace / "dist"
+            self.assertTrue((dist / "gki_modules/gki.ko").is_file())
+            self.assertFalse((dist / "gki_modules/gzvm.ko").exists())
+            self.assertEqual(
+                [entry["file"] for entry in json.loads(
+                    (dist / "meta/module-inventory.json").read_text()
+                )],
+                ["gki.ko"],
+            )
+            self.assertEqual((dist / "meta/required-modules.txt").read_text(), "gki.ko\n")
+            self.assertNotIn("gzvm", (dist / "meta/modules.dep").read_text())
+            self.assertNotIn("gzvm", (dist / "meta/modules.order").read_text())
+            self.assertNotIn("gzvm", (dist / "meta/modules.alias").read_text())
+            self.assertFalse((dist / "gki_modules/gzvm.ko").exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            self._out_fixture(workspace)
+            version = "6.6-test-dirty"
+            root = workspace / "staging/lib/modules" / version
+            for rel in ("kernel/drivers/test/a.ko",
+                        "kernel/drivers/virt/gzvm/gzvm.ko"):
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(f"fixture {rel}".encode())
+            (root / "modules.dep").write_text(
+                "kernel/drivers/test/a.ko: kernel/drivers/virt/gzvm/gzvm.ko\n"
+                "kernel/drivers/virt/gzvm/gzvm.ko:\n"
+            )
+            (root / "modules.order").write_text("")
+            for name in ("modules.alias", "modules.softdep",
+                         "modules.builtin", "modules.builtin.modinfo"):
+                (root / name).write_text("")
+
+            def info(path, field):
+                if field == "name":
+                    return path.stem
+                if field == "vermagic":
+                    return f"{version} SMP mod_unload modversions aarch64"
+                if field == "depends":
+                    return "gzvm"
+                return ""
+
+            with patch.object(PACKAGE, "modinfo", side_effect=info):
+                with self.assertRaisesRegex(ValueError, "Excluded module dependency"):
+                    PACKAGE.package(workspace)
 
     def test_package_validates_transitive_depmod_closure(self):
         version = "6.6-test-dirty"

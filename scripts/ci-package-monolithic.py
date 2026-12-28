@@ -61,6 +61,9 @@ REQUIRED_KERNEL_SYMBOLS = [
     "musb_probe",
 ]
 DEVICE_PREFIX = "kernel_device_modules-6.6/"
+# gzvm.ko must not reach the monolithic package: its probe issues an HVC that
+# panics non-GenV MT6768 devices (arm_smccc_1_2_hvc <- gzvm_arch_probe).
+EXCLUDED_MODULES = {"gzvm"}
 
 
 def digest(path):
@@ -72,10 +75,32 @@ def normalized(name):
     return name.removesuffix(".ko").replace("-", "_")
 
 
+def excluded(name):
+    return normalized(Path(name).name) in EXCLUDED_MODULES
+
+
+def filter_metadata(filename, text):
+    if filename == "modules.builtin.modinfo":
+        entries = [entry for entry in text.split("\0") if entry]
+        kept = [entry for entry in entries if not excluded(entry.split(".", 1)[0])]
+        if not kept:
+            return ""
+        return "\0".join(kept) + ("\0" if text.endswith("\0") else "")
+    lines = []
+    for line in text.splitlines(keepends=True):
+        tokens = [token.rstrip(":") for token in line.split()]
+        if any(excluded(token) for token in tokens):
+            continue
+        lines.append(line)
+    return "".join(lines)
+
+
 def index_modules(root):
     modules = {}
     internal_names = {}
     for path in sorted(root.rglob("*.ko")):
+        if excluded(path.name):
+            continue
         if path.name in modules:
             raise ValueError(f"Module basename collision: {modules[path.name]} and {path}")
         name = normalized(path.name)
@@ -90,14 +115,23 @@ def index_modules(root):
 
 def flat_dependencies(text, modules):
     graph = {}
+    rows = set()
     for line in text.splitlines():
         if not line.strip():
             continue
         path, colon, deps = line.partition(":")
         name = Path(path).name
-        if not colon or name not in modules or name in graph:
+        if not colon or name in rows:
+            raise ValueError(f"Invalid or duplicate dependency row: {line}")
+        rows.add(name)
+        if excluded(name):
+            continue
+        if name not in modules:
             raise ValueError(f"Invalid, missing or duplicate dependency row: {line}")
         dependencies = [Path(dep).name for dep in deps.split()]
+        blocked = sorted(dep for dep in dependencies if excluded(dep))
+        if blocked:
+            raise ValueError(f"Excluded module dependency in {line}: {blocked}")
         if name in dependencies or any(dep not in modules for dep in dependencies):
             raise ValueError(f"Dependency hole/self-dependency in {line}")
         graph[name] = dependencies
@@ -140,6 +174,12 @@ def verify_monolithic_build(out, repo=None):
     )
     if not device_entries:
         raise ValueError("out/modules.builtin contains no built-in device-module entries")
+    excluded_builtins = sorted(
+        line for line in builtin_text.splitlines()
+        if excluded(line)
+    )
+    if excluded_builtins:
+        raise ValueError(f"Excluded modules present in modules.builtin: {excluded_builtins}")
     missing = [
         fragment for fragment in REQUIRED_BUILTIN_FRAGMENTS
         if f"kernel/{DEVICE_PREFIX}{fragment}.ko" not in device_entries
@@ -237,6 +277,8 @@ def package(workspace, dist=None):
     for file in sorted(root.rglob("modules.order*")):
         for line in file.read_text().splitlines():
             name = Path(line).name
+            if excluded(name):
+                continue
             if name not in modules:
                 raise ValueError(f"Stale modules.order entry in {file}: {name}")
             if name not in order:
@@ -256,7 +298,9 @@ def package(workspace, dist=None):
         for filename in ("modules.alias", "modules.softdep", "modules.builtin", "modules.builtin.modinfo"):
             source = root / filename
             if source.is_file():
-                shutil.copy2(source, directory / filename)
+                (directory / filename).write_text(
+                    filter_metadata(filename, source.read_text())
+                )
 
     (meta / "required-modules.txt").write_text(
         "".join(entry["file"] + "\n" for entry in inventory)
