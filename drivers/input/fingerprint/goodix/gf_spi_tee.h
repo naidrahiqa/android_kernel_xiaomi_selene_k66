@@ -235,17 +235,11 @@ extern bool goodix_fp_exist;
 extern struct spi_device *spi_fingerprint;
 extern bool fpc1022_fp_exist;
 /*
- * 6.6 spi-mt65xx has no mt_spi_{enable,disable}_master_clk(); the spi core
- * clocks the master through runtime PM, so these are no-ops unless a kernel
- * provides them (define GF_HAVE_MT_SPI_MASTER_CLK).
+ * Exported by spi-mt65xx. The sensor is driven by the TEE, which needs the
+ * SPI controller clocked although Linux does no transfer on it.
  */
-#ifdef GF_HAVE_MT_SPI_MASTER_CLK
 extern void mt_spi_enable_master_clk(struct spi_device *spidev);
 extern void mt_spi_disable_master_clk(struct spi_device *spidev);
-#else
-static inline void mt_spi_enable_master_clk(struct spi_device *spidev) { }
-static inline void mt_spi_disable_master_clk(struct spi_device *spidev) { }
-#endif
 
 /* spi_transfer.delay_usecs is gone; use the struct spi_delay */
 #define GF_XFER_DELAY_US(x, us) do { \
