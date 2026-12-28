@@ -2059,6 +2059,7 @@ static void fts_ts_remove(struct spi_device *spi)
 
 static const struct spi_device_id fts_ts_id[] = {
 	{FTS_DRIVER_NAME, 0},
+	{"fts", 0},	/* modalias of "focaltech,fts" */
 	{},
 };
 MODULE_DEVICE_TABLE(spi, fts_ts_id);
