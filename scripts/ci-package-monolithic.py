@@ -80,6 +80,7 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/input/touchscreen/NT36xxx_SPI_selene/nt36xxx_spi_selene",
     "drivers/input/touchscreen/focaltech_spi/focaltech_ft8720",
     "drivers/misc/mediatek/thermal/thermal_monitor",
+    "drivers/oem/thermal/mtk_xiaomi_thermal",
     "drivers/spi/spi-mt65xx",
     "drivers/i2c/busses/i2c-mt65xx",
     "drivers/tty/serial/8250/8250_mtk",
@@ -167,6 +168,11 @@ REQUIRED_BUILTIN_FRAGMENTS = [
     "drivers/misc/mediatek/sensor/1.0/sensorfusion/fusion",
 ]
 REQUIRED_KERNEL_SYMBOLS = [
+    "mtk_xiaomi_thermal_init",
+    "cpu_limits_store",
+    "screen_state_show",
+    "mtk_disp_notifier_register",
+    "freq_qos_add_request",
     "mtk_disp_sec_init",
     "trusted_mem_driver_init",
     "trusted_mem_api_alloc",

@@ -274,6 +274,12 @@ BUILTIN_REQUIRED = {
 
 # Base-tree kernel services the built-in device drivers rely on.
 BASE_REQUIRED = {
+    "CONFIG_CPU_FREQ": "y",
+    "CONFIG_EXT4_FS": "y",
+    "CONFIG_EXT4_FS_SECURITY": "y",
+    "CONFIG_EROFS_FS": "y",
+    "CONFIG_EROFS_FS_ZIP": "y",
+    "CONFIG_EROFS_FS_SECURITY": "y",
     "CONFIG_RFKILL": "y",
     "CONFIG_CFG80211_WEXT": "y",
     "CONFIG_CFG80211": "y",
