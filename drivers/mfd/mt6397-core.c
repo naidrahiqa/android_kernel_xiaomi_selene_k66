@@ -4,6 +4,8 @@
  * Author: Flora Fu, MediaTek
  */
 
+#include <linux/bitops.h>
+#include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/ioport.h>
 #include <linux/module.h>
@@ -767,6 +769,61 @@ static const struct chip_data mt6397_core = {
 	.irq_init = mt6397_irq_init,
 };
 
+/* MT6358 bit fields, also valid for the MT6366 companion PMIC. */
+#define MT6358_WDTRSTB_EN		BIT(0)
+#define MT6358_WDTRSTB_STATUS_CLR	BIT(3)
+#define MT6358_PWRHOLD			BIT(0)
+#define MT6358_BATON_EN			BIT(0)
+#define MT6358_BATON_UNDET		BIT(1)
+
+/*
+ * 4.19 PMIC_INIT_SETTING_V1: detect the battery, acknowledge/enable the PMIC
+ * watchdog reset feedback and make sure PWRHOLD is asserted. The 6.6 mainline
+ * MFD core only probes the chip and never programs these registers.
+ */
+static void mt6358_early_init(struct mt6397_chip *pmic)
+{
+	struct device *dev = pmic->dev;
+	unsigned int baton = 0, status = 0, status_chk = 0, wdt_en = 0;
+	unsigned int pwrhold = 0;
+	int ret;
+
+	ret = regmap_update_bits(pmic->regmap, MT6358_BATON_ANA_CON0,
+				 MT6358_BATON_EN, MT6358_BATON_EN);
+	if (!ret)
+		ret = regmap_read(pmic->regmap, MT6358_BATON_ANA_MON0, &baton);
+	dev_info(dev, "[pmic-init] baton=%08x undet=%u ret=%d\n",
+		 baton, !!(baton & MT6358_BATON_UNDET), ret);
+
+	ret = regmap_read(pmic->regmap, MT6358_TOP_RST_MISC, &status);
+	if (!ret)
+		ret = regmap_write(pmic->regmap, MT6358_TOP_RST_MISC_SET,
+				   MT6358_WDTRSTB_STATUS_CLR);
+	if (!ret) {
+		udelay(50);
+		ret = regmap_read(pmic->regmap, MT6358_TOP_RST_MISC,
+				  &status_chk);
+	}
+	if (!ret)
+		ret = regmap_write(pmic->regmap, MT6358_TOP_RST_MISC_CLR,
+				   MT6358_WDTRSTB_STATUS_CLR);
+	if (!ret)
+		ret = regmap_write(pmic->regmap, MT6358_TOP_RST_MISC_SET,
+				   MT6358_WDTRSTB_EN);
+	if (!ret)
+		ret = regmap_read(pmic->regmap, MT6358_TOP_RST_MISC, &wdt_en);
+	dev_info(dev, "[pmic-init] wdtrstb status=%08x chk=%08x en=%08x ret=%d\n",
+		 status, status_chk, wdt_en, ret);
+
+	ret = regmap_read(pmic->regmap, MT6358_PPCCTL0, &pwrhold);
+	if (!ret && !(pwrhold & MT6358_PWRHOLD))
+		ret = regmap_update_bits(pmic->regmap, MT6358_PPCCTL0,
+					 MT6358_PWRHOLD, MT6358_PWRHOLD);
+	if (!ret)
+		ret = regmap_read(pmic->regmap, MT6358_PPCCTL0, &pwrhold);
+	dev_info(dev, "[pmic-init] pwrhold=%08x ret=%d\n", pwrhold, ret);
+}
+
 static int mt6397_probe(struct platform_device *pdev)
 {
 	int ret;
@@ -804,6 +861,9 @@ static int mt6397_probe(struct platform_device *pdev)
 	}
 
 	pmic->chip_id = (id >> pmic_core->cid_shift) & 0xff;
+
+	if (pmic_core == &mt6358_core || pmic_core == &mt6366_core)
+		mt6358_early_init(pmic);
 
 	platform_set_drvdata(pdev, pmic);
 

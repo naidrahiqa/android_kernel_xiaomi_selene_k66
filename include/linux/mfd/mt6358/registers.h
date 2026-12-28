@@ -11,6 +11,9 @@
 #define MT6358_TOP_CLK_CON0                   0x134
 #define MT6358_TOP_CLK_CON0_SET               0x136
 #define MT6358_TOP_CLK_CON0_CLR               0x138
+#define MT6358_TOP_RST_MISC                   0x14c
+#define MT6358_TOP_RST_MISC_SET               0x14e
+#define MT6358_TOP_RST_MISC_CLR               0x150
 #define MT6358_MISC_TOP_INT_CON0              0x188
 #define MT6358_MISC_TOP_INT_STATUS0           0x194
 #define MT6358_TOP_INT_STATUS0                0x19e
@@ -77,6 +80,7 @@
 #define MT6358_RTC_SEC_WRTGR                  0x618
 #define MT6358_PSC_TOP_INT_CON0               0x910
 #define MT6358_PSC_TOP_INT_STATUS0            0x91c
+#define MT6358_PPCCTL0                        0xa08
 #define MT6358_STRUP_CON5                     0xa1e
 #define MT6358_STRUP_CON6                     0xa20
 #define MT6358_CHR_CON0                       0xa88
@@ -87,6 +91,8 @@
 #define MT6358_BM_TOP_INT_STATUS1             0xc4c
 #define MT6358_FGADC_CUR_CON1                 0xd8c
 #define MT6358_FGADC_CUR_CON2                 0xd8e
+#define MT6358_BATON_ANA_CON0                 0xe08
+#define MT6358_BATON_ANA_MON0                 0xe0a
 #define MT6358_HK_TOP_CLK_CON0                0xf8c
 #define MT6358_HK_TOP_CLK_CON1                0xf8e
 #define MT6358_HK_TOP_RST_CON0                0xf90
