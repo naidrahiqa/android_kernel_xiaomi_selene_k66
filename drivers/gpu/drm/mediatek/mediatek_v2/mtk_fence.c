@@ -354,7 +354,7 @@ struct mtk_fence_buf_info *mtk_init_buf_info(struct mtk_fence_buf_info *buf)
  * Query a @mtk_fence_buf_info node from @info_pool_head, if empty create a new
  * one
  */
-static struct mtk_fence_buf_info *mtk_get_buf_info(void)
+struct mtk_fence_buf_info *mtk_fence_alloc_buf_info(void)
 {
 	struct mtk_fence_buf_info *info;
 
@@ -824,7 +824,7 @@ struct mtk_fence_buf_info *mtk_fence_prepare_buf(struct drm_device *dev,
 		return NULL;
 	}
 
-	buf_info = mtk_get_buf_info();
+	buf_info = mtk_fence_alloc_buf_info();
 	if (!buf_info)
 		return NULL;
 	mutex_lock(&layer_info->sync_lock);

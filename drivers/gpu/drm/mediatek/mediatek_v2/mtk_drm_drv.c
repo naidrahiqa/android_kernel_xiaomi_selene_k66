@@ -42,6 +42,7 @@
 #include "mtk_drm_ddp_comp.h"
 #include "mtk_drm_debugfs.h"
 #include "mtk_drm_drv.h"
+#include "mtk_disp_mgr_compat.h"
 #include "mtk_drm_fb.h"
 
 /* mtk_drm_fbdev.h clashes with mtk_drm_drv.h on tag_videolfb; declare directly */
@@ -9351,6 +9352,18 @@ static void selene_fbdev_work(struct work_struct *work)
 }
 #endif
 
+bool selene_fbdev_ready(void)
+{
+#if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
+	if (!READ_ONCE(selene_fbdev_scheduled))
+		return false;
+	flush_delayed_work(&selene_fbdev_dw);
+	return selene_fbdev_inited;
+#else
+	return true;
+#endif
+}
+
 static void mtk_drm_kms_lateinit(struct kthread_work *work)
 {
 	struct lateinit_task *task = container_of(work, struct lateinit_task, work);
@@ -9390,7 +9403,7 @@ static void mtk_drm_kms_lateinit(struct kthread_work *work)
 		selene_fbdev_wait);
 	selene_fbdev_drm = drm;
 	INIT_DELAYED_WORK(&selene_fbdev_dw, selene_fbdev_work);
-	selene_fbdev_scheduled = true;
+	WRITE_ONCE(selene_fbdev_scheduled, true);
 	schedule_delayed_work(&selene_fbdev_dw, 2 * HZ);
 #endif
 
@@ -10492,6 +10505,8 @@ static int mtk_drm_bind(struct device *dev)
 		goto err_deinit;
 
 	mtk_layering_rule_init(drm);
+	if (private->data->mmsys_id == MMSYS_MT6768)
+		selene_disp_register(drm);
 #ifdef DRM_OVL_SELF_PATTERN
 	mtk_drm_disp_test_init(drm);
 	mtk_drm_disp_test_show(test_crtc, 1);
@@ -10511,6 +10526,8 @@ err_free:
 static void mtk_drm_unbind(struct device *dev)
 {
 	struct mtk_drm_private *private = dev_get_drvdata(dev);
+
+	selene_disp_unregister(private->drm);
 
 #if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
 	if (selene_fbdev_scheduled) {
@@ -12199,6 +12216,7 @@ static int mtk_drm_remove(struct platform_device *pdev)
 	struct drm_device *drm = private->drm;
 	int i;
 
+	selene_disp_unregister(drm);
 	drm_dev_unregister(drm);
 	mtk_drm_kms_deinit(drm);
 	drm_dev_put(drm);

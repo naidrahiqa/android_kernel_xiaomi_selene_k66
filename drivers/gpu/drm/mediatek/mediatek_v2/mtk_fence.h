@@ -149,6 +149,7 @@ unsigned int mtk_query_frm_seq_by_addr(unsigned int session_id,
 bool mtk_update_buf_info(unsigned int session_id, unsigned int layer_id,
 			 unsigned int idx, unsigned int mva_offset,
 			 unsigned int seq);
+struct mtk_fence_buf_info *mtk_fence_alloc_buf_info(void);
 struct mtk_fence_buf_info *mtk_init_buf_info(struct mtk_fence_buf_info *buf);
 void mtk_release_fence(unsigned int session_id, unsigned int layer_id,
 		       int fence);

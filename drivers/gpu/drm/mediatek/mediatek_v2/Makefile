@@ -27,6 +27,7 @@ mediatek-drm-y := mtk_drm_drv.o \
 		  mtk_dsi.o \
 		  mtk_mipi_tx.o \
 		  mtk_writeback.o \
+		  mtk_disp_mgr_compat.o \
 		  mtk_fence.o \
 		  mtk_drm_session.o \
 		  mtk_dump.o \
