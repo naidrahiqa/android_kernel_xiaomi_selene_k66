@@ -157,6 +157,7 @@ class MonolithicConfigTest(unittest.TestCase):
             ({**actual, "CONFIG_BACKLIGHT_LM3697": "m"}, device_syms),
             ({**actual, "CONFIG_SOME_DISABLED_DEVICE": "m"}, device_syms | {"SOME_DISABLED_DEVICE"}),
             ({**actual, "CONFIG_MTK_FM_CHIP": '"MT6635_FM"'}, device_syms),
+            ({**actual, "CONFIG_MICROTRUST_TZ_LOG": "y"}, device_syms),
             ({**actual, "CONFIG_CFG80211": "m"}, device_syms),
             ({**actual, "CONFIG_ZRAM": "m"}, device_syms),
             ({**actual, "CONFIG_CPU_FREQ": "n"}, device_syms),
