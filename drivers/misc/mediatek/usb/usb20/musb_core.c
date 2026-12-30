@@ -3130,6 +3130,9 @@ EXPORT_SYMBOL(is_usb_rdy);
 
 void Charger_Detect_Init(void)
 {
+	if (!glue || IS_ERR_OR_NULL(glue->phy))
+		return;
+
 	usb_prepare_enable_clock(true);
 
 	/* wait 50 usec. */
@@ -3145,6 +3148,9 @@ EXPORT_SYMBOL(Charger_Detect_Init);
 
 void Charger_Detect_Release(void)
 {
+	if (!glue || IS_ERR_OR_NULL(glue->phy))
+		return;
+
 	usb_prepare_enable_clock(true);
 
 	phy_set_mode_ext(glue->phy, PHY_MODE_USB_DEVICE, PHY_MODE_BC11_SW_CLR);
@@ -3479,6 +3485,12 @@ bool usb_prepare_clock(bool enable)
 	int before_cnt = atomic_read(&clk_prepare_cnt);
 
 	mutex_lock(&prepare_lock);
+
+	if (!glue) {
+		DBG(0, "glue not ready\n");
+		mutex_unlock(&prepare_lock);
+		return 0;
+	}
 
 	if (IS_ERR_OR_NULL(glue->sys_clk) ||
 			IS_ERR(glue->ref_clk) ||

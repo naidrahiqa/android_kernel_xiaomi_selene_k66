@@ -43,6 +43,12 @@ static struct proc_dir_entry *musb_proc_dir;
 
 static void musb_ensure_proc_dir(void)
 {
+	/*
+	 * mtk_phy_procfs_init() creates /proc/mtk_usb before registering the
+	 * PHY provider that musb_probe() waits on via devm_of_phy_get_by_index.
+	 */
+	if (IS_ENABLED(CONFIG_DEVICE_MODULES_PHY_MTK_TPHY))
+		return;
 	if (!musb_proc_dir)
 		musb_proc_dir = proc_mkdir(PROC_DIR_MTK_USB, NULL);
 }
@@ -663,8 +669,10 @@ void /* __init_or_exit */ musb_exit_debugfs(struct musb *musb)
 static int musb_mode_show(struct seq_file *sf, void *unused)
 {
 	struct musb *musb = sf->private;
-	struct mt_usb_glue *glue =
-		container_of(&musb, struct mt_usb_glue, mtk_musb);
+	struct mt_usb_glue *glue = musb ? musb->glue : NULL;
+
+	if (!glue)
+		return -ENODEV;
 
 	seq_printf(sf, "current mode: %s(%s drd)\n(echo device/host)\n",
 		   musb->is_host ? "host" : "device",
@@ -712,10 +720,12 @@ static const struct proc_ops musb_mode_fops = {
 static int musb_vbus_show(struct seq_file *sf, void *unused)
 {
 	struct musb *musb = sf->private;
-	struct mt_usb_glue *glue =
-		container_of(&musb, struct mt_usb_glue, mtk_musb);
+	struct mt_usb_glue *glue = musb ? musb->glue : NULL;
+	struct otg_switch_mtk *otg_sx;
 
-	struct otg_switch_mtk *otg_sx = &glue->otg_sx;
+	if (!glue)
+		return -ENODEV;
+	otg_sx = &glue->otg_sx;
 
 	seq_printf(sf, "vbus state: %s\n(echo on/off)\n",
 		   regulator_is_enabled(otg_sx->vbus) ? "on" : "off");
@@ -733,13 +743,15 @@ static ssize_t musb_vbus_write(struct file *file, const char __user *ubuf,
 {
 	struct seq_file *sf = file->private_data;
 	struct musb *musb = sf->private;
-	struct mt_usb_glue *glue =
-		container_of(&musb, struct mt_usb_glue, mtk_musb);
-
-	struct otg_switch_mtk *otg_sx = &glue->otg_sx;
+	struct mt_usb_glue *glue = musb ? musb->glue : NULL;
+	struct otg_switch_mtk *otg_sx;
 
 	char buf[16];
 	bool enable;
+
+	if (!glue)
+		return -ENODEV;
+	otg_sx = &glue->otg_sx;
 
 	memset(buf, 0x00, sizeof(buf));
 	if (copy_from_user(&buf, ubuf, min_t(size_t, sizeof(buf) - 1, count)))
