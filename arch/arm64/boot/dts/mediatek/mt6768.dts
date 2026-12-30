@@ -540,7 +540,7 @@ aliases {
 				bias-gpios = <&pio 165 0>, <&pio 169 0>;
 				port {
 					panel_in1: endpoint {
-						remote-endpoint = <&dsi_out>;
+						remote-endpoint = <&dsi_out1>;
 					};
 				};
 			};
@@ -566,15 +566,23 @@ aliases {
 				bias-gpios = <&pio 165 0>, <&pio 169 0>;
 				port {
 					panel_in3: endpoint {
-						remote-endpoint = <&dsi_out>;
+						remote-endpoint = <&dsi_out3>;
 					};
 				};
 			};
 
 			ports {
 				port {
-					dsi_out: endpoint {
+					dsi_out: endpoint@0 {
 						remote-endpoint = <&panel_in2>;
+					};
+
+					dsi_out1: endpoint@1 {
+						remote-endpoint = <&panel_in1>;
+					};
+
+					dsi_out3: endpoint@2 {
+						remote-endpoint = <&panel_in3>;
 					};
 				};
 			};
