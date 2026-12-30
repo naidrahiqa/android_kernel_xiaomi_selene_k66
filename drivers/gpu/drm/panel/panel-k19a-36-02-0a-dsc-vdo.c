@@ -65,13 +65,6 @@
 /* Selene PCBA table has 13 regional configs per hardware stage (P0..MP). */
 #define SELENE_PCBA_STRIDE	13
 
-struct lcm_tag_videolfb {
-	u64 fb_base;
-	u32 islcmfound;
-	u32 fps;
-	u32 vram;
-	char lcmname[1];
-};
 
 struct lcm {
 	struct device *dev;
@@ -134,30 +127,6 @@ static bool lcm_is_k19l_pcba(void)
 	return (sub == 2 || sub == 8 || sub == 13);
 }
 
-/*
- * selene bring-up: the DTB (base + stock dtbo overlay) carries
- * atag,videolfb-islcm_inited = 0. When that hint is present the panel
- * is NOT left initialised by LK, so the kernel must run the full
- * power-on and DCS init sequence on the first enable.
- */
-static bool lcm_is_inited_by_lk(void)
-{
-	struct device_node *chosen;
-	u32 inited = 1;
-
-	chosen = of_find_node_by_path("/chosen");
-	if (!chosen)
-		return true;
-
-	if (!of_property_read_u32(chosen, "atag,videolfb-islcm_inited",
-				  &inited)) {
-		of_node_put(chosen);
-		return inited != 0;
-	}
-
-	of_node_put(chosen);
-	return true;
-}
 
 /* Default boot backlight level (~50%), used when no phandle is wired. */
 #define SELENE_BL_DEFAULT_LEVEL	1024
@@ -647,83 +616,6 @@ static const struct drm_panel_funcs lcm_drm_funcs = {
 	.get_modes	= lcm_get_modes,
 };
 
-static bool lcm_is_active_panel(struct device_node *panel_node)
-{
-	struct device_node *dsi_node, *endpoint, *remote_node = NULL;
-	struct device_node *chosen;
-	const struct lcm_tag_videolfb *vfb;
-	const char *lk_key = NULL;
-	const char *lcm_str = NULL;
-	char lcm_buf[128];
-	int size = 0;
-
-	if (!of_property_read_string(panel_node, "lk-lcm-name", &lk_key) &&
-	    lk_key && *lk_key) {
-		chosen = of_find_node_by_path("/chosen");
-		if (!chosen)
-			chosen = of_find_node_by_path("/chosen@0");
-		if (chosen) {
-			vfb = of_get_property(chosen, "atag,videolfb", &size);
-			if (vfb && size > (int)offsetof(struct lcm_tag_videolfb, lcmname)) {
-				size_t len = min_t(size_t,
-						   size - offsetof(struct lcm_tag_videolfb, lcmname),
-						   sizeof(lcm_buf) - 1);
-
-				memcpy(lcm_buf, vfb->lcmname, len);
-				lcm_buf[len] = '\0';
-				if (lcm_buf[0])
-					lcm_str = lcm_buf;
-			}
-			if (!lcm_str)
-				of_property_read_string(chosen, "atag,videolfb-lcmname", &lcm_str);
-			/*
-			 * selene: the stock dtbo always sets
-			 * atag,videolfb-lcmname to a generic panel name
-			 * (nt36672c...) that matches no K19A panel. Before
-			 * declaring this node inactive, also try the LCM_name
-			 * LK appends to bootargs for the panel it actually
-			 * brought up.
-			 */
-			if (lcm_str && *lcm_str && !strstr(lcm_str, lk_key)) {
-				const char *boot_lcm = NULL;
-
-				if (!of_property_read_string(chosen, "bootargs",
-							     &boot_lcm) &&
-				    boot_lcm && *boot_lcm &&
-				    strstr(boot_lcm, lk_key)) {
-					of_node_put(chosen);
-					return true;
-				}
-			}
-			if (!lcm_str)
-				of_property_read_string(chosen, "bootargs", &lcm_str);
-			if (lcm_str && *lcm_str) {
-				bool matched = !!strstr(lcm_str, lk_key);
-
-				of_node_put(chosen);
-				return matched;
-			}
-			of_node_put(chosen);
-		}
-	}
-
-	dsi_node = of_get_parent(panel_node);
-	if (dsi_node) {
-		endpoint = of_graph_get_next_endpoint(dsi_node, NULL);
-		if (endpoint) {
-			remote_node = of_graph_get_remote_port_parent(endpoint);
-			of_node_put(endpoint);
-		}
-		of_node_put(dsi_node);
-	}
-	if (remote_node != panel_node) {
-		of_node_put(remote_node);
-		return false;
-	}
-	of_node_put(remote_node);
-	return true;
-}
-
 static int lcm_probe(struct mipi_dsi_device *dsi)
 {
 	struct device *dev = &dsi->dev;
@@ -732,7 +624,7 @@ static int lcm_probe(struct mipi_dsi_device *dsi)
 	u32 value = 0;
 	int ret;
 
-	if (!lcm_is_active_panel(dev->of_node))
+	if (!mtk_panel_is_lk_active(dev->of_node))
 		return -ENODEV;
 
 	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
@@ -783,27 +675,37 @@ static int lcm_probe(struct mipi_dsi_device *dsi)
 	 * hint: when it is 0, keep prepared/enabled false so the kernel
 	 * performs the full power-on and DCS init sequence.
 	 */
-	ctx->prepared = lcm_is_inited_by_lk();
+	ctx->prepared = mtk_panel_lcm_inited_by_lk();
 	ctx->enabled = ctx->prepared;
 
 	drm_panel_init(&ctx->panel, dev, &lcm_drm_funcs, DRM_MODE_CONNECTOR_DSI);
+
+#if defined(CONFIG_MTK_PANEL_EXT)
+	/*
+	 * Create the MTK panel extension before drm_panel_add() so the
+	 * DSI host cannot find this panel without find_panel_ext() data.
+	 */
+	ret = mtk_panel_ext_create(dev, &ext_params, &ext_funcs, &ctx->panel);
+	if (ret < 0)
+		return ret;
+	mtk_panel_tch_handle_reg(&ctx->panel);
+#endif
+
 	drm_panel_add(&ctx->panel);
 
 	ret = mipi_dsi_attach(dsi);
 	if (ret < 0) {
-		drm_panel_remove(&ctx->panel);
-		return ret;
-	}
-
 #if defined(CONFIG_MTK_PANEL_EXT)
-	mtk_panel_tch_handle_reg(&ctx->panel);
-	ret = mtk_panel_ext_create(dev, &ext_params, &ext_funcs, &ctx->panel);
-	if (ret < 0) {
-		mipi_dsi_detach(dsi);
+		struct mtk_panel_ctx *ext_ctx = find_panel_ctx(&ctx->panel);
+
+		if (ext_ctx) {
+			mtk_panel_detach(ext_ctx);
+			mtk_panel_remove(ext_ctx);
+		}
+#endif
 		drm_panel_remove(&ctx->panel);
 		return ret;
 	}
-#endif
 
 	hq_regiser_hw_info(HWID_LCM, "incell,vendor:TianMa,IC:nt36672C(novatek)");
 	dev_info(dev, "k19a_36_02_0a_dsc_vdo panel probed\n");

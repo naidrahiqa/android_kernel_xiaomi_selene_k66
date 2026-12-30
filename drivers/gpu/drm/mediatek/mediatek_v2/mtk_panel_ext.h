@@ -28,6 +28,7 @@
 
 struct mtk_dsi;
 struct cmdq_pkt;
+struct device_node;
 struct mtk_panel_para_table {
 	u8 count;
 	u8 para_list[64];
@@ -776,6 +777,9 @@ int mtk_panel_ext_create(struct device *dev,
 int mtk_panel_tch_handle_reg(struct drm_panel *panel);
 void **mtk_panel_tch_handle_init(void);
 int mtk_panel_tch_rst(struct drm_panel *panel);
+struct device_node *mtk_panel_find_lk_node(struct device_node *dsi_node);
+bool mtk_panel_is_lk_active(struct device_node *panel_node);
+bool mtk_panel_lcm_inited_by_lk(void);
 enum mtk_lcm_version mtk_drm_get_lcm_version(void);
 int mtk_lcm_dsi_ddic_handler(struct mipi_dsi_device *dsi_dev,
 				struct cmdq_pkt *handle,

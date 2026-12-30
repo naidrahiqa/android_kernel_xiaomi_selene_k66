@@ -2167,14 +2167,26 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	struct mtk_drm_crtc *mtk_crtc = comp->mtk_crtc;
 	int ret;
 	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(dsi->phy);
+	bool reuse_handoff = false;
 
 	DDPDBG("%s+\n", __func__);
-	pr_info("selene-display: dsi poweron entry, stage=%d clk_refcnt=%d\n",
-		disp_helper_get_stage(), dsi->clk_refcnt);
+	pr_info("selene-display: dsi poweron entry, stage=%d clk_refcnt=%d handoff_cfg=%d\n",
+		disp_helper_get_stage(), dsi->clk_refcnt,
+		dsi->lk_handoff_needs_cfg);
 
 	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
-		if (++dsi->clk_refcnt != 1)
+		if (dsi->lk_handoff_needs_cfg && dsi->clk_refcnt == 1) {
+			/*
+			 * Probe already holds the LK handoff PM/PHY/clock
+			 * reference but the panel was not initialised. Run
+			 * the full data-rate/lane setup on this first enable
+			 * without re-enabling the same resources.
+			 */
+			reuse_handoff = true;
+			dsi->clk_refcnt++;
+		} else if (++dsi->clk_refcnt != 1) {
 			return 0;
+		}
 	}
 
 	if (dsi->encoder.dev)
@@ -2247,22 +2259,34 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 			}
 		}
 
-		pm_runtime_get_sync(dsi->host.dev);
+		if (!reuse_handoff) {
+			ret = pm_runtime_resume_and_get(dsi->host.dev);
+			if (ret < 0) {
+				dev_err(dev, "Failed to resume DSI host: %d\n", ret);
+				goto err_refcount;
+			}
 
-		phy_power_on(dsi->phy);
+			ret = phy_power_on(dsi->phy);
+			if (ret < 0) {
+				dev_err(dev, "Failed to power on MIPI-DPHY: %d\n", ret);
+				goto err_put_pm;
+			}
 
-		ret = clk_prepare_enable(dsi->engine_clk);
-		if (ret < 0) {
-			dev_err(dev, "Failed to enable engine clock: %d\n", ret);
-			goto err_phy_power_off;
+			ret = clk_prepare_enable(dsi->engine_clk);
+			if (ret < 0) {
+				dev_err(dev, "Failed to enable engine clock: %d\n", ret);
+				goto err_phy_power_off;
+			}
+
+			ret = clk_prepare_enable(dsi->digital_clk);
+			if (ret < 0) {
+				dev_err(dev, "Failed to enable digital clock: %d\n", ret);
+				goto err_disable_engine_clk;
+			}
+			pr_info("selene-display: dsi poweron clocks+phy on\n");
+		} else {
+			pr_info("selene-display: dsi poweron reuses handed-off clocks+phy\n");
 		}
-
-		ret = clk_prepare_enable(dsi->digital_clk);
-		if (ret < 0) {
-			dev_err(dev, "Failed to enable digital clock: %d\n", ret);
-			goto err_disable_engine_clk;
-		}
-		pr_info("selene-display: dsi poweron clocks+phy on\n");
 	}
 
 	if (priv->data->mmsys_id == MMSYS_MT6991)
@@ -2283,6 +2307,9 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 		mtk_dsi_mask(dsi, DSI_SHADOW_DEBUG(dsi->driver_data),
 			DSI_BYPASS_SHADOW, 0);
 
+	if (reuse_handoff)
+		dsi->lk_handoff_needs_cfg = false;
+
 	DDPDBG("%s-\n", __func__);
 	pr_info("selene-display: dsi poweron done\n");
 
@@ -2292,10 +2319,11 @@ err_disable_engine_clk:
 	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
 		clk_disable_unprepare(dsi->engine_clk);
 err_phy_power_off:
-	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
+	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
 		phy_power_off(dsi->phy);
+err_put_pm:
+	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
 		pm_runtime_put_sync(dsi->host.dev);
-	}
 err_refcount:
 	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL)
 		dsi->clk_refcnt--;
@@ -14985,103 +15013,12 @@ static const struct of_device_id mtk_dsi_of_match[] = {
 	{},
 };
 
-static struct device_node *mtk_dsi_find_lk_panel_node(struct device_node *dsi_node)
-{
-	struct device_node *chosen, *child;
-	const struct tag_videolfb *vfb;
-	const char *lcm_str = NULL;
-	char lcm_buf[128];
-	int size = 0;
-
-	chosen = of_find_node_by_path("/chosen");
-	if (!chosen)
-		chosen = of_find_node_by_path("/chosen@0");
-	if (!chosen)
-		return NULL;
-
-	vfb = of_get_property(chosen, "atag,videolfb", &size);
-	if (vfb && size > (int)offsetof(struct tag_videolfb, lcmname)) {
-		size_t len = min_t(size_t,
-				   size - offsetof(struct tag_videolfb, lcmname),
-				   sizeof(lcm_buf) - 1);
-
-		memcpy(lcm_buf, vfb->lcmname, len);
-		lcm_buf[len] = '\0';
-		if (lcm_buf[0])
-			lcm_str = lcm_buf;
-	}
-
-	if (!lcm_str)
-		of_property_read_string(chosen, "atag,videolfb-lcmname", &lcm_str);
-
-	if (lcm_str && *lcm_str) {
-		for_each_available_child_of_node(dsi_node, child) {
-			const char *key = NULL;
-
-			if (!of_property_read_string(child, "lk-lcm-name", &key) &&
-			    key && *key && strstr(lcm_str, key)) {
-				of_node_put(chosen);
-				return child;
-			}
-		}
-	}
-
-	/*
-	 * selene: the stock dtbo always sets atag,videolfb-lcmname to a
-	 * generic panel name (nt36672c...) that matches no k19a child, so
-	 * the loop above finds nothing even though LK actually boots the
-	 * physical k19a 43_02_0b panel (LCM_name=...43_02_0b... in
-	 * bootargs). Fall back to bootargs so the kernel drives the panel
-	 * LK chose instead of failing probe (blank screen / bootloop).
-	 */
-	if (!of_property_read_string(chosen, "bootargs", &lcm_str) &&
-	    lcm_str && *lcm_str) {
-		for_each_available_child_of_node(dsi_node, child) {
-			const char *key = NULL;
-
-			if (!of_property_read_string(child, "lk-lcm-name", &key) &&
-			    key && *key && strstr(lcm_str, key)) {
-				of_node_put(chosen);
-				return child;
-			}
-		}
-	}
-
-	of_node_put(chosen);
-	return NULL;
-}
-
-/*
- * selene bring-up: the DTB (base + stock dtbo overlay) carries
- * atag,videolfb-islcm_inited = 0 while LK actually leaves the LCM
- * powered. Return false in that case so the kernel performs the full
- * panel power-on/init instead of assuming the LK handoff state.
- */
-static bool mtk_dsi_lcm_inited_by_lk(void)
-{
-	struct device_node *chosen;
-	u32 inited = 1;
-
-	chosen = of_find_node_by_path("/chosen");
-	if (!chosen)
-		return true;
-
-	if (!of_property_read_u32(chosen, "atag,videolfb-islcm_inited",
-				  &inited)) {
-		of_node_put(chosen);
-		return inited != 0;
-	}
-
-	of_node_put(chosen);
-	return true;
-}
-
 static int mtk_dsi_probe(struct platform_device *pdev)
 {
 	struct mtk_dsi *dsi;
 	struct device *dev = &pdev->dev;
 	const struct of_device_id *of_id;
-	struct device_node *remote_node, *endpoint;
+	struct device_node *remote_node;
 	struct resource *regs;
 	int irq = -1, num_irqs;
 	int comp_id;
@@ -15092,6 +15029,7 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	bool __maybe_unused phy_on = false;
 	bool __maybe_unused eng_clk_on = false;
 	bool __maybe_unused dig_clk_on = false;
+	bool lk_lcm_inited = true;
 
 	DDPINFO("%s+\n", __func__);
 	dsi = devm_kzalloc(dev, sizeof(*dsi), GFP_KERNEL);
@@ -15108,52 +15046,47 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	ret = mipi_dsi_host_register(&dsi->host);
 	if (ret < 0) {
 		dev_err(dev, "failed to register DSI host: %d\n", ret);
-		return -EPROBE_DEFER;
+		return ret;
 	}
 	of_id = of_match_device(mtk_dsi_of_match, &pdev->dev);
 	if (!of_id) {
 		dev_err(dev, "DSI device match failed\n");
-		return -EPROBE_DEFER;
+		ret = -ENODEV;
+		goto error;
 	}
 
 	dsi->driver_data = (struct mtk_dsi_driver_data *)of_id->data;
 
 	if (!dsi->is_slave) {
-		remote_node = mtk_dsi_find_lk_panel_node(dev->of_node);
-		if (remote_node)
-			bdg_config_panel(remote_node);
-		else {
-			endpoint = of_graph_get_next_endpoint(dev->of_node, NULL);
-			if (endpoint) {
-				remote_node = of_graph_get_remote_port_parent(endpoint);
-				of_node_put(endpoint);
-				if (!remote_node) {
-					dev_err(dev, "No panel connected\n");
-					ret = -ENODEV;
-					goto error;
-				}
-			}
+		remote_node = mtk_panel_find_lk_node(dev->of_node);
+		if (!remote_node) {
+			dev_err(dev, "No panel connected\n");
+			ret = -ENODEV;
+			goto error;
 		}
-		if (remote_node) {
-			dsi->bridge = of_drm_find_bridge(remote_node);
-			dsi->panel = of_drm_find_panel(remote_node);
-			of_node_put(remote_node);
-			if (IS_ERR_OR_NULL(dsi->bridge) && IS_ERR_OR_NULL(dsi->panel)) {
-				dev_info(dev, "Waiting for bridge or panel driver\n");
-				dsi->panel = NULL;
-				ret = -EPROBE_DEFER;
-				goto error;
-			}
-			if (dsi->panel) {
-				dsi->ext = find_panel_ext(dsi->panel);
-				if (dsi->ext && dsi->ext->params)
-					dsi->dummy_cmd_en = dsi->ext->params->cmd_null_pkt_en;
-			}
-			if (dsi->slave_dsi) {
-				dsi->slave_dsi->ext = dsi->ext;
-				dsi->slave_dsi->panel = dsi->panel;
-				dsi->slave_dsi->bridge = dsi->bridge;
-			}
+		bdg_config_panel(remote_node);
+		dsi->bridge = of_drm_find_bridge(remote_node);
+		dsi->panel = of_drm_find_panel(remote_node);
+		of_node_put(remote_node);
+		if (IS_ERR(dsi->bridge))
+			dsi->bridge = NULL;
+		if (IS_ERR(dsi->panel))
+			dsi->panel = NULL;
+		if (!dsi->bridge && !dsi->panel) {
+			dev_info(dev, "Waiting for bridge or panel driver\n");
+			ret = -EPROBE_DEFER;
+			goto error;
+		}
+		if (dsi->panel) {
+			dsi->ext = find_panel_ext(dsi->panel);
+			if (dsi->ext && dsi->ext->params)
+				dsi->dummy_cmd_en = dsi->ext->params->cmd_null_pkt_en;
+			lk_lcm_inited = mtk_panel_lcm_inited_by_lk();
+		}
+		if (dsi->slave_dsi) {
+			dsi->slave_dsi->ext = dsi->ext;
+			dsi->slave_dsi->panel = dsi->panel;
+			dsi->slave_dsi->bridge = dsi->bridge;
 		}
 	}
 	if (is_bdg_supported()) {
@@ -15195,17 +15128,19 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 			goto error;
 	}
 
-	dev_info(dev, "DSI_STATE_DGB6-9[0x%x 0x%x 0x%x 0x%x]\n",
-		readl(dsi->regs + DSI_STATE_DBG6(dsi->driver_data)),
-		readl(dsi->regs + DSI_STATE_DBG7(dsi->driver_data)),
-		readl(dsi->regs + DSI_STATE_DBG8(dsi->driver_data)),
-		readl(dsi->regs + DSI_STATE_DBG9(dsi->driver_data)));
+	if (!IS_ERR_OR_NULL(dsi->regs)) {
+		dev_info(dev, "DSI_STATE_DGB6-9[0x%x 0x%x 0x%x 0x%x]\n",
+			readl(dsi->regs + DSI_STATE_DBG6(dsi->driver_data)),
+			readl(dsi->regs + DSI_STATE_DBG7(dsi->driver_data)),
+			readl(dsi->regs + DSI_STATE_DBG8(dsi->driver_data)),
+			readl(dsi->regs + DSI_STATE_DBG9(dsi->driver_data)));
 
-	dev_info(dev, "DSI DEBUG log [0x%x 0x%x 0x%x 0x%x]\n",
-		readl(dsi->regs + DSI_INTSTA),
-		readl(dsi->regs + DSI_INTEN),
-		readl(dsi->regs + DSI_MODE_CTRL(dsi->driver_data)),
-		readl(dsi->regs + dsi->driver_data->reg_cmdq0_ofs));
+		dev_info(dev, "DSI DEBUG log [0x%x 0x%x 0x%x 0x%x]\n",
+			readl(dsi->regs + DSI_INTSTA),
+			readl(dsi->regs + DSI_INTEN),
+			readl(dsi->regs + DSI_MODE_CTRL(dsi->driver_data)),
+			readl(dsi->regs + dsi->driver_data->reg_cmdq0_ofs));
+	}
 
 	dsi->phy = devm_phy_get(dev, "dphy");
 	if (IS_ERR(dsi->phy)) {
@@ -15238,21 +15173,13 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 		irq = platform_get_irq(pdev, 0);
 		if (irq < 0) {
 			dev_err(&pdev->dev, "failed to request dsi irq resource\n");
-			ret = -EPROBE_DEFER;
+			ret = irq;
 			goto error;
 		}
 	}
 
 	pm_runtime_enable(dev);
 	pm_runtime_enabled = true;
-
-#ifndef CONFIG_MTK_DISP_NO_LK
-	/* set ccf reference cnt = 1 */
-	if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
-		pm_runtime_get_sync(dev);
-		pm_got = true;
-	}
-#endif
 
 	alias = mtk_ddp_comp_get_alias(dsi->ddp_comp.id);
 	/* use atag information check which display enable in LK */
@@ -15262,34 +15189,54 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 		dsi->ddp_comp.id == DDP_COMPONENT_DSI0) || dsi->is_slave) {
 #ifndef CONFIG_MTK_DISP_NO_LK
 		if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL) {
-			phy_power_on(dsi->phy);
+			ret = pm_runtime_resume_and_get(dev);
+			if (ret < 0) {
+				dev_err(dev, "Failed to resume DSI device: %d\n",
+					ret);
+				goto error;
+			}
+			pm_got = true;
+
+			ret = phy_power_on(dsi->phy);
+			if (ret < 0) {
+				dev_err(dev, "Failed to power on MIPI-DPHY: %d\n",
+					ret);
+				goto error;
+			}
 			phy_on = true;
+
 			ret = clk_prepare_enable(dsi->engine_clk);
-			if (ret < 0)
-				DDPPR_ERR("%s Failed to enable engine clock: %d\n",
-					__func__, ret);
-			else
-				eng_clk_on = true;
+			if (ret < 0) {
+				dev_err(dev, "Failed to enable engine clock: %d\n",
+					ret);
+				goto error;
+			}
+			eng_clk_on = true;
 
 			ret = clk_prepare_enable(dsi->digital_clk);
-			if (ret < 0)
-				DDPPR_ERR("%s Failed to enable digital clock: %d\n",
-					__func__, ret);
-			else
-				dig_clk_on = true;
+			if (ret < 0) {
+				dev_err(dev, "Failed to enable digital clock: %d\n",
+					ret);
+				goto error;
+			}
+			dig_clk_on = true;
 		}
-		dsi->output_en = true;
-		if (dsi->panel) {
-			/*
-			 * selene bring-up: honour the DTB hint
-			 * atag,videolfb-islcm_inited = 0. The panel is not
-			 * left initialised by LK, so keep prepared/enabled
-			 * false and let the kernel run the full panel
-			 * power-on and DCS init sequence on the first
-			 * enable. Without the hint, keep the legacy LK
-			 * handoff behaviour.
-			 */
-			if (mtk_dsi_lcm_inited_by_lk()) {
+
+		/*
+		 * Clock/power ownership from the LK handoff is tracked by
+		 * clk_refcnt=1 below. That must not imply the panel is ready:
+		 * when atag,videolfb-islcm_inited says LK did not initialise
+		 * the LCM, keep output_en false so the first modeset runs
+		 * preconfig and drm_panel_prepare/enable instead of taking
+		 * the already-initialised early-out.
+		 */
+		if (disp_helper_get_stage() == DISP_HELPER_STAGE_NORMAL &&
+		    dsi->panel && !lk_lcm_inited) {
+			dsi->output_en = false;
+			dsi->lk_handoff_needs_cfg = true;
+		} else {
+			dsi->output_en = true;
+			if (dsi->panel && lk_lcm_inited) {
 				dsi->panel->prepared = true;
 				dsi->panel->enabled = true;
 			}
@@ -15319,7 +15266,6 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 			DDPAEE("%s:%d, failed to request irq:%d ret:%d\n",
 					__func__, __LINE__,
 					irq, ret);
-			ret = -EPROBE_DEFER;
 			goto error;
 		}
 	}
@@ -15327,7 +15273,7 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, dsi);
 
 	pr_info("selene-display: dsi probe stage=%d lcm_inited_by_lk=%d panel=%s output_en=%d clk_refcnt=%d prepared=%d enabled=%d\n",
-		disp_helper_get_stage(), mtk_dsi_lcm_inited_by_lk(),
+		disp_helper_get_stage(), lk_lcm_inited,
 		dsi->panel ? "yes" : "no", dsi->output_en, dsi->clk_refcnt,
 		dsi->panel ? dsi->panel->prepared : 0,
 		dsi->panel ? dsi->panel->enabled : 0);
@@ -15381,7 +15327,7 @@ error:
 	if (pm_runtime_enabled)
 		pm_runtime_disable(dev);
 	mipi_dsi_host_unregister(&dsi->host);
-	return -EPROBE_DEFER;
+	return ret;
 }
 
 static int mtk_dsi_remove(struct platform_device *pdev)

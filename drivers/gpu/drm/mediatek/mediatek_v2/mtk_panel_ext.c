@@ -4,7 +4,11 @@
  */
 
 #include <linux/err.h>
+#include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/of.h>
+#include <linux/of_graph.h>
+#include <linux/string.h>
 
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_crtc_helper.h>
@@ -12,6 +16,7 @@
 
 #include <drm/drm_panel.h>
 
+#include "mtk_drm_fbdev.h"
 #include "mtk_panel_ext.h"
 
 struct _panel_rst_ctx {
@@ -164,6 +169,177 @@ enum mtk_lcm_version mtk_drm_get_lcm_version(void)
 	return g_lcm_version;
 }
 EXPORT_SYMBOL(mtk_drm_get_lcm_version);
+
+static struct device_node *mtk_panel_get_chosen(void)
+{
+	struct device_node *chosen;
+
+	chosen = of_find_node_by_path("/chosen");
+	if (!chosen)
+		chosen = of_find_node_by_path("/chosen@0");
+	return chosen;
+}
+
+static const char *mtk_panel_atag_lcmname(struct device_node *chosen,
+					  char *buf, size_t buf_len)
+{
+	const struct tag_videolfb *vfb;
+	const char *lcm_str = NULL;
+	int size = 0;
+
+	vfb = of_get_property(chosen, "atag,videolfb", &size);
+	if (vfb && size > (int)offsetof(struct tag_videolfb, lcmname)) {
+		size_t len = min_t(size_t,
+				   size - offsetof(struct tag_videolfb, lcmname),
+				   buf_len - 1);
+
+		memcpy(buf, vfb->lcmname, len);
+		buf[len] = '\0';
+		if (buf[0])
+			lcm_str = buf;
+	}
+
+	if (!lcm_str)
+		of_property_read_string(chosen, "atag,videolfb-lcmname",
+					&lcm_str);
+	return lcm_str;
+}
+
+static struct device_node *mtk_panel_match_lcm(struct device_node *dsi_node,
+					       const char *lcm_str,
+					       const char *lcm_end)
+{
+	struct device_node *child;
+
+	if (!lcm_str || !*lcm_str)
+		return NULL;
+
+	for_each_available_child_of_node(dsi_node, child) {
+		const char *key = NULL;
+		const char *match;
+
+		if (of_property_read_string(child, "lk-lcm-name", &key) ||
+		    !key || !*key)
+			continue;
+		match = strstr(lcm_str, key);
+		if (!match)
+			continue;
+		if (lcm_end && match + strlen(key) > lcm_end)
+			continue;
+		return child;
+	}
+	return NULL;
+}
+
+static const char *mtk_panel_boot_lcmname(const char *bootargs, size_t *len)
+{
+	const char *p = bootargs;
+	const char *end;
+
+	if (!bootargs)
+		return NULL;
+	while ((p = strstr(p, "LCM_name=")) != NULL) {
+		if (p == bootargs || p[-1] == ' ' || p[-1] == '\t')
+			break;
+		p++;
+	}
+	if (!p)
+		return NULL;
+	p += strlen("LCM_name=");
+	end = p;
+	while (*end && *end != ' ' && *end != '\t' && *end != '\n')
+		end++;
+	*len = end - p;
+	return p;
+}
+
+/*
+ * Single source of truth for which K19A panel LK brought up. The DSI host
+ * and every panel driver must agree on this node, otherwise two panel
+ * drivers can probe for one DSI host or the host can pick the graph default
+ * while all panel drivers reject themselves.
+ *
+ * Order: ATAG lcmname, then LCM_name= in bootargs, then bootargs as a
+ * whole, then the DT graph default endpoint.
+ */
+struct device_node *mtk_panel_find_lk_node(struct device_node *dsi_node)
+{
+	struct device_node *chosen, *match, *endpoint, *remote;
+	const char *lcm_str, *boot_lcm;
+	size_t boot_len = 0;
+	char lcm_buf[128];
+
+	if (!dsi_node)
+		return NULL;
+
+	chosen = mtk_panel_get_chosen();
+	if (chosen) {
+		lcm_str = mtk_panel_atag_lcmname(chosen, lcm_buf,
+						 sizeof(lcm_buf));
+		match = mtk_panel_match_lcm(dsi_node, lcm_str, NULL);
+		if (!match &&
+		    !of_property_read_string(chosen, "bootargs", &lcm_str) &&
+		    lcm_str && *lcm_str) {
+			boot_lcm = mtk_panel_boot_lcmname(lcm_str, &boot_len);
+			if (boot_lcm && boot_len)
+				match = mtk_panel_match_lcm(dsi_node, boot_lcm,
+							    boot_lcm + boot_len);
+			if (!match)
+				match = mtk_panel_match_lcm(dsi_node, lcm_str,
+							    NULL);
+		}
+		of_node_put(chosen);
+		if (match)
+			return match;
+	}
+
+	endpoint = of_graph_get_next_endpoint(dsi_node, NULL);
+	if (!endpoint)
+		return NULL;
+	remote = of_graph_get_remote_port_parent(endpoint);
+	of_node_put(endpoint);
+	return remote;
+}
+EXPORT_SYMBOL(mtk_panel_find_lk_node);
+
+bool mtk_panel_is_lk_active(struct device_node *panel_node)
+{
+	struct device_node *dsi_node, *active;
+	bool ret;
+
+	if (!panel_node)
+		return false;
+
+	dsi_node = of_get_parent(panel_node);
+	if (!dsi_node)
+		return false;
+
+	active = mtk_panel_find_lk_node(dsi_node);
+	of_node_put(dsi_node);
+
+	ret = active == panel_node;
+	of_node_put(active);
+	return ret;
+}
+EXPORT_SYMBOL(mtk_panel_is_lk_active);
+
+bool mtk_panel_lcm_inited_by_lk(void)
+{
+	struct device_node *chosen;
+	u32 inited = 1;
+	bool ret = true;
+
+	chosen = mtk_panel_get_chosen();
+	if (!chosen)
+		return true;
+
+	if (!of_property_read_u32(chosen, "atag,videolfb-islcm_inited",
+				  &inited))
+		ret = inited != 0;
+	of_node_put(chosen);
+	return ret;
+}
+EXPORT_SYMBOL(mtk_panel_lcm_inited_by_lk);
 
 MODULE_AUTHOR("Tai-Hua Tseng <tai-hua.tseng@mediatek.com>");
 MODULE_DESCRIPTION("MTK DRM panel infrastructure");
