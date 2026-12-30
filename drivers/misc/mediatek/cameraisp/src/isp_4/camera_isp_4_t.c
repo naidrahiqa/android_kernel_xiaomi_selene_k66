@@ -8767,7 +8767,8 @@ static void ISP_add_device_link(struct platform_device *pDev)
 			continue;
 		}
 
-		if (of_property_read_u32(larb_node, "mediatek,smi-id", &larb_id))
+		if (of_property_read_u32(larb_node, "mediatek,smi-id", &larb_id) &&
+		    of_property_read_u32(larb_node, "mediatek,larb-id", &larb_id))
 			LOG_NOTICE("Error: get larb id from DTS fail!!\n");
 		else
 			LOG_INF("%s gets larb_id=%d\n",

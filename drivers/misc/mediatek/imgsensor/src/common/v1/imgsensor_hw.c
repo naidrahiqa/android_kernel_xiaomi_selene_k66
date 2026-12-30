@@ -105,10 +105,11 @@ enum IMGSENSOR_RETURN imgsensor_hw_init(struct IMGSENSOR_HW *phw)
 		ppwr_info = pcust_pwr_cfg->pwr_info;
 		while (ppwr_info->pin != IMGSENSOR_HW_PIN_NONE) {
 			for (j = 0; j < IMGSENSOR_HW_ID_MAX_NUM; j++)
-				if (ppwr_info->id == phw->pdev[j]->id)
+				if (phw->pdev[j] && ppwr_info->id == phw->pdev[j]->id)
 					break;
 
-			psensor_pwr->id[ppwr_info->pin] = j;
+			if (j < IMGSENSOR_HW_ID_MAX_NUM)
+				psensor_pwr->id[ppwr_info->pin] = j;
 			ppwr_info++;
 		}
 	}
