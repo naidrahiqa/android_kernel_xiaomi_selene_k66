@@ -712,6 +712,8 @@ static int mtk_pd_adapter_probe(struct platform_device *pdev)
 	info->force_cv = of_property_read_bool(np, "force-cv");
 
 	ret = of_property_read_string(np, "adapter-name", &adapter_name);
+	if (ret < 0)
+		ret = of_property_read_string(np, "adapter_name", &adapter_name);
 	if (ret < 0) {
 		dev_notice(info->dev,
 			   "%s read adapter-name property fail(%d)\n",

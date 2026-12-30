@@ -493,11 +493,14 @@ static int pmic_lvsys_notify_probe(struct platform_device *pdev)
 
 	gauge_np = of_find_node_by_name(NULL, "mtk-gauge");
 	if (!gauge_np)
+		gauge_np = of_find_node_by_name(NULL, "mtk_gauge");
+	if (!gauge_np)
 		dev_notice(&pdev->dev, "get mtk-gauge node fail\n");
 	else {
 		ret = of_property_read_u32(gauge_np, "bat_type", &lvsys_notify->bat_type);
 		if (ret)
 			dev_notice(&pdev->dev, "get bat_type fail\n");
+		of_node_put(gauge_np);
 	}
 	lowbatpt_np = of_find_node_by_name(NULL, "low-battery-throttling");
 	if (!lowbatpt_np) {

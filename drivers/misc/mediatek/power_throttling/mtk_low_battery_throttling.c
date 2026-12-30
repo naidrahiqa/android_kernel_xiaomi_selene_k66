@@ -1152,7 +1152,11 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 		}
 	}
 
-	gauge_np = of_find_node_by_name(gauge_np, "mtk-gauge");
+	gauge_np = of_find_node_by_name(of_node_get(pdev->dev.parent->of_node),
+					"mtk-gauge");
+	if (!gauge_np)
+		gauge_np = of_find_node_by_name(
+			of_node_get(pdev->dev.parent->of_node), "mtk_gauge");
 	if (!gauge_np)
 		pr_notice("[%s] get mtk-gauge node fail\n", __func__);
 	else {
@@ -1162,6 +1166,7 @@ static int low_battery_thd_setting(struct platform_device *pdev, struct lbat_thl
 			dev_notice(&pdev->dev, "[%s] get bat_type fail, ret=%d bat_type=%d\n", __func__, ret,
 				priv->bat_type);
 		}
+		of_node_put(gauge_np);
 	}
 
 	ret = snprintf(str, THD_VOLTS_LENGTH, "bat%d-aging-threshold", priv->bat_type);
