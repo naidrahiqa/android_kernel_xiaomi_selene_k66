@@ -68,7 +68,7 @@ static void kpd_double_key_enable(void __iomem *kp_base, int en)
 {
 	u16 tmp;
 
-	tmp = *(u16 *)KP_SEL;
+	tmp = readw(kp_base + KP_SEL);
 	if (en)
 		writew((u16)(tmp | KPD_DOUBLE_KEY_MASK), kp_base + KP_SEL);
 	else
@@ -148,7 +148,7 @@ static int kpd_get_dts_info(struct mtk_keypad *keypad,
 		return ret;
 	}
 
-	ret = of_property_read_u32(node, "mediatek, use-extend-type",
+	ret = of_property_read_u32(node, "mediatek,use-extend-type",
 		&keypad->use_extend_type);
 	if (ret) {
 		pr_notice("read mediatek,use-extend-type error.\n");
@@ -299,6 +299,7 @@ static int kpd_pdrv_probe(struct platform_device *pdev)
 
 err_irq:
 	tasklet_kill(&keypad->tasklet);
+	wakeup_source_unregister(keypad->suspend_lock);
 
 err_unregister_device:
 	input_unregister_device(keypad->input_dev);
