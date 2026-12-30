@@ -31,6 +31,8 @@
 #define TEE_LOG_TYPE	0x10
 
 struct tz_log_state *g_tz_log_state;
+
+#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 static struct completion teei_log_comp;
 
 int init_tlog_comp_fn(void)
@@ -45,6 +47,7 @@ void teei_notify_log_fn(void)
 	if (!completion_done(&teei_log_comp))
 		complete(&teei_log_comp);
 }
+#endif
 
 static int __tz_driver_read_logs(struct tz_log_state *s, char *buffer,
 				uint32_t get, unsigned int cnt)
@@ -122,7 +125,6 @@ static void tz_driver_dump_logs(struct tz_log_state *s)
 	struct boot_log_rb *boot_log = s->boot_log;
 	uint32_t get, put, alloc;
 	int read_chars;
-	int ret = 0;
 	static DEFINE_RATELIMIT_STATE(_rs,
 				TZ_LOG_RATELIMIT_INTERVAL,
 				TZ_LOG_RATELIMIT_BURST);
@@ -173,10 +175,7 @@ static void tz_driver_dump_logs(struct tz_log_state *s)
 		 * if log level >= KERN_INFO)
 		 */
 
-		if (likely(is_teei_ready()))
-			IMSG_PRINTK("[TZ_LOG] %s", s->line_buffer);
-		else
-			IMSG_PRINTK("[TZ_LOG] %s", s->line_buffer);
+		IMSG_PRINTK("[TZ_LOG] %s", s->line_buffer);
 
 		/*
 		 * Dump early log to boot log buffer
@@ -191,9 +190,7 @@ static void tz_driver_dump_logs(struct tz_log_state *s)
 
 		/* Print warning message */
 		/* if log output frequency is over rate limit */
-		ret = __ratelimit(&_rs);
-		if (ret != 0)
-			IMSG_DEBUG("ratelimit failed\n");
+		__ratelimit(&_rs);
 
 		get += read_chars;
 
@@ -205,14 +202,13 @@ static void tz_driver_dump_logs(struct tz_log_state *s)
 	s->get = get;
 }
 
+#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 int teei_log_fn(void *work)
 {
 	int retVal = 0;
-#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 	struct tz_log_state *s;
 
 	s = g_tz_log_state;
-#endif
 
 	while (1) {
 		if (switch_input_index == switch_output_index) {
@@ -222,15 +218,13 @@ int teei_log_fn(void *work)
 				continue;
 		}
 
-#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 		msleep(20);
 		tz_driver_dump_logs(s);
-#endif
-
 	}
 
 	return NOTIFY_OK;
 }
+#endif
 
 static int tz_log_panic_notify(struct notifier_block *nb,
 				   unsigned long action, void *data)

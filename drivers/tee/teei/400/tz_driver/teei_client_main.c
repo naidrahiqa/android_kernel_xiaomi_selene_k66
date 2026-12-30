@@ -1263,7 +1263,7 @@ static void teei_client_exit(void)
 	teei_fp_exit();
 	teei_keymaster_exit();
 	soter_driver_exit();
-	soter_driver_exit();
+	teei_tee_exit();
 	teei_vfs_exit();
 
 #if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)

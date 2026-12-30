@@ -145,13 +145,13 @@ config MICROTRUST_UNITTEST_SUPPORT
 config MICROTRUST_TZ_LOG
 	bool "Enable Microtrust TrustZone logger"
 	depends on MICROTRUST_TEE_SUPPORT
-	default y
+	default n
 	help
 	  Enable Microtrust TrustZone logger to dump TEE logs in kernel log buffer.
 	  This driver will read out log buffer and direct to console each
 	  time a smc call is returned from secure world.
 	  Say Y if you would like to enable secure world log support.
-	  If unsure, say Y.
+	  If unsure, say N.
 
 config MICROTRUST_TEST_DRIVERS
 	tristate "Microtrust Test Drivers"
