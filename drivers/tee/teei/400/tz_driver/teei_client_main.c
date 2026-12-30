@@ -1146,6 +1146,7 @@ static int teei_client_init(void)
 	sched_setscheduler_nocheck(teei_bdrv_task, SCHED_FIFO, &param);
 	wake_up_process(teei_bdrv_task);
 
+#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 	init_tlog_comp_fn();
 
 	/* create the teei log thread */
@@ -1154,10 +1155,12 @@ static int teei_client_init(void)
 		IMSG_ERROR("create teei log thread failed: %ld\n",
 						PTR_ERR(teei_log_task));
 		teei_log_task = NULL;
-		goto teei_bdrv_destroy;
+		kthread_stop(teei_bdrv_task);
+		goto teei_switch_destroy;
 	}
 
 	wake_up_process(teei_log_task);
+#endif
 
 	IMSG_DEBUG("create the sub_thread successfully!\n");
 
@@ -1224,9 +1227,9 @@ uninit_teei_vfs:
 	teei_vfs_exit();
 
 teei_log_destroy:
+#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 	kthread_stop(teei_log_task);
-
-teei_bdrv_destroy:
+#endif
 	kthread_stop(teei_bdrv_task);
 
 teei_switch_destroy:
@@ -1263,7 +1266,9 @@ static void teei_client_exit(void)
 	soter_driver_exit();
 	teei_vfs_exit();
 
+#if IS_ENABLED(CONFIG_MICROTRUST_TZ_LOG)
 	kthread_stop(teei_log_task);
+#endif
 	kthread_stop(teei_bdrv_task);
 	kthread_stop(teei_switch_task);
 
